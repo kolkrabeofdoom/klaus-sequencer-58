@@ -91,6 +91,50 @@ jobs:
           path: KLAUS-Sequencer-58-Setup.exe
           if-no-files-found: error
 
+  linux-build:
+    name: Build Linux binary
+    # Ubuntu 22.04 statt latest: Das Binary läuft dann auch auf Distributionen
+    # mit älterer glibc. Noch kein Teil des Releases.
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust 1.89
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.89
+
+      - name: Install ALSA headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
+
+      - name: Cache Cargo data
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release executable
+        run: cargo build --release --locked
+
+      - name: Package archive
+        run: |
+          set -euo pipefail
+          dir=KLAUS-Sequencer-58-Linux-x64
+          mkdir -p "$dir/Beispiele"
+          cp target/release/klaus-sequencer-58 README.md LICENSE assets/klaus58-icon.png "$dir/"
+          cp installer/beispiele/*.klaus58 "$dir/Beispiele/"
+          tar -czf "$dir.tar.gz" "$dir"
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: KLAUS-Sequencer-58-Linux-x64
+          path: KLAUS-Sequencer-58-Linux-x64.tar.gz
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub release
     # Nur für Versions-Tags: baut nichts neu, sondern veröffentlicht genau die

@@ -184,7 +184,7 @@ Die Oberfläche bleibt unabhängig vom Windows-Hell-/Dunkelmodus im eigenen Dark
 
 ## Download und Start
 
-Die aktuelle Windows-Version befindet sich unter [Releases](https://github.com/kolkrabeofdoom/klaus-sequencer-58/releases).
+Die aktuelle Windows-Version befindet sich unter [Releases](https://github.com/kolkrabeofdoom/klaus-sequencer-58/releases). Für Linux gibt es noch keine Releases, nur CI-Builds und den eigenen Build, siehe [Unter Linux bauen](#unter-linux-bauen).
 
 Jedes Release gibt es in zwei Formen:
 
@@ -692,7 +692,7 @@ Die Engine kennt weder Windows-Fenster noch Plug-in-APIs. Diese Trennung soll sp
 
 ### Systemanforderungen
 
-- Windows 10 oder Windows 11
+- Windows 10 oder Windows 11, alternativ Linux (x86_64) mit X11 oder XWayland, siehe [Unter Linux bauen](#unter-linux-bauen)
 - Rust 1.89 oder neuer
 - Cargo
 - ein MIDI-Interface oder virtueller MIDI-Port für externe Klangerzeugung
@@ -731,6 +731,60 @@ cargo fmt --check
 ```
 
 Die Tests decken unter anderem Kettenvalidierung, Skip-Zyklen, Laufrichtungen, reproduzierbare Probability, Swing, Patternwechsel, Autosave und Arpeggiator-Reihenfolgen ab.
+
+### Unter Linux bauen
+
+K.L.A.U.S. lässt sich unter Linux bauen und starten, und die Tests laufen dort vollständig durch. Ausprobiert ist das bisher unter Arch Linux. Offiziell unterstützt wird Linux noch nicht: Es gibt keine Release-Builds und keinen Installer. Die CI testet und baut aber auch unter Linux (Ubuntu 22.04) und hängt an jeden Lauf das Archiv `KLAUS-Sequencer-58-Linux-x64.tar.gz` mit Binary, Symbol und Beispielprojekten. Für das Binary braucht das System nur `libasound2` bzw. `alsa-lib`, die übliche Desktop-Installationen ohnehin mitbringen.
+
+Für den MIDI-Zugriff über ALSA braucht der Build die ALSA-Header und `pkg-config`:
+
+```bash
+# Debian, Ubuntu
+sudo apt install build-essential pkg-config libasound2-dev
+# Fedora
+sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel
+# Arch
+sudo pacman -S --needed base-devel pkgconf alsa-lib
+```
+
+Rust 1.89 oder neuer kommt am einfachsten über [rustup](https://rustup.rs). Danach baut `cargo build --release` wie unter Windows, die ausführbare Datei liegt unter `target/release/klaus-sequencer-58`. Gestartet wird sie so:
+
+```bash
+env -u WAYLAND_DISPLAY LOCALAPPDATA="$HOME/.local/share" ./target/release/klaus-sequencer-58
+```
+
+Für `cargo run` gilt dasselbe. Die beiden Variablen gleichen zwei Lücken aus, die es derzeit noch gibt:
+
+- `env -u WAYLAND_DISPLAY` öffnet das Fenster über X11 bzw. XWayland. Unter Wayland bricht der Start mit `Glutin(... NotSupported("provided native window is not supported"))` ab, weil eframe ohne seine Wayland-Unterstützung gebaut wird.
+- `LOCALAPPDATA` legt fest, wohin Autosave, Presets und Einstellungen geschrieben werden. Ohne die Variable landen sie im temporären Verzeichnis (meist `/tmp`) und sind nach einem Neustart weg.
+
+Weitere Unterschiede zu Windows:
+
+- Dateidialoge laufen über das XDG-Desktop-Portal, `xdg-desktop-portal` muss also laufen. Die gängigen Desktops bringen es mit.
+- ALSA hängt Client- und Portnummern an die MIDI-Portnamen an (etwa `Midi Through:Midi Through Port-0 14:0`). Ändern sich die Nummern nach dem Umstecken oder einem Neustart, findet ein gespeichertes Projekt seinen Ausgang nicht wieder, und man wählt ihn neu aus.
+- Der Projektordner liegt im XDG-Dokumente-Ordner, etwa `~/Dokumente/KLAUS Sequencer 58`.
+- Startmenü-Eintrag und Dateizuordnung für `.klaus58` gibt es noch nicht.
+
+#### Klang mit FluidSynth
+
+K.L.A.U.S. erzeugt selbst keinen Ton, er schickt MIDI an einen Port, und erst ein Synthesizer daran macht daraus Klang. Auf einem frischen Linux gibt es meist nur den Port "Midi Through", der die Noten weiterreicht, ohne dass jemand zuhört. Ohne Hardware-Synth hilft FluidSynth mit einer General-MIDI-SoundFont:
+
+```bash
+# Debian, Ubuntu (SoundFont unter /usr/share/sounds/sf2/)
+sudo apt install fluidsynth fluid-soundfont-gm
+# Fedora
+sudo dnf install fluidsynth fluid-soundfont-gm
+# Arch
+sudo pacman -S fluidsynth soundfont-fluid
+```
+
+FluidSynth läuft dann als ALSA-MIDI-Client und gibt über PulseAudio bzw. PipeWire aus:
+
+```bash
+fluidsynth -a pulseaudio -m alsa_seq -i -s /usr/share/soundfonts/FluidR3_GM.sf2
+```
+
+In K.L.A.U.S. die MIDI-Ports aktualisieren, den Ausgang "FLUID Synth" wählen, verbinden und Play drücken. Ohne Programmwechsel klingt jeder Kanal wie ein Klavier, Kanal 10 spielt Schlagzeug. Andere Instrumente wählt man über die [Bank- und Programmwahl](#bank--und-programmwahl). FluidSynth läuft, solange das Terminal offen ist. Meldungen wie `ALSA lib pcm_dmix.c ... unable to open slave` beim Start sind harmlos, wichtig ist die Zeile `Using PulseAudio driver`.
 
 ## Projektdateien und Autosave
 
