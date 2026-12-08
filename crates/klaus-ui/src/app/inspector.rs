@@ -676,7 +676,7 @@ impl KlausApp {
                         }
                         if link_with_next {
                             self.transport.engine.stop();
-                            self.midi.panic();
+                            self.host.panic();
                             self.clear_live_skips_recorded();
                             match self.project.link_lane_with_next(self.selected_lane) {
                                 Ok(()) => {
@@ -688,7 +688,7 @@ impl KlausApp {
                         }
                         if split_chain {
                             self.transport.engine.stop();
-                            self.midi.panic();
+                            self.host.panic();
                             self.clear_live_skips_recorded();
                             match self.project.split_chain_for_lane(self.selected_lane) {
                                 Ok(()) => {
@@ -722,7 +722,7 @@ impl KlausApp {
                                 self.project.active_scene = None;
                                 // Weich: klingende Noten beenden, ohne die bereits
                                 // vorausgeplanten Steps der anderen Ketten zu verwerfen.
-                                self.midi.sender().schedule_panic(Instant::now());
+                                self.host.release_notes();
                                 if let Some((chain_id, pattern_id)) = performance_ids {
                                     self.record_performance_action(
                                         PerformanceAction::PatternChange {

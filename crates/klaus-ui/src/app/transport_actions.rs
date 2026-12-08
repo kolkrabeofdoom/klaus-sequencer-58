@@ -7,9 +7,9 @@ impl KlausApp {
     pub(super) fn flush_transport(&mut self) {
         for output in self.transport.take_outputs() {
             match output {
-                TransportOutput::Panic { .. } => self.midi.panic(),
+                TransportOutput::Panic { .. } => self.host.panic(),
                 TransportOutput::Realtime { status, .. } => {
-                    self.midi.schedule_realtime(Instant::now(), status);
+                    self.host.send([status, 0, 0], 1);
                 }
                 TransportOutput::ControlChange {
                     channel,
@@ -17,8 +17,8 @@ impl KlausApp {
                     value,
                     ..
                 } => {
-                    self.midi
-                        .schedule(Instant::now(), control_change(channel, controller, value));
+                    self.host
+                        .send(control_change(channel, controller, value), 3);
                 }
             }
         }

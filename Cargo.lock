@@ -1605,15 +1605,21 @@ dependencies = [
 name = "klaus-sequencer-58"
 version = "1.1.0"
 dependencies = [
- "dirs",
+ "eframe",
+ "klaus-core",
+ "klaus-ui",
+ "midir",
+ "winresource",
+]
+
+[[package]]
+name = "klaus-ui"
+version = "1.1.0"
+dependencies = [
  "eframe",
  "image",
  "klaus-core",
- "midir",
  "rfd",
- "serde",
- "serde_json",
- "winresource",
 ]
 
 [[package]]

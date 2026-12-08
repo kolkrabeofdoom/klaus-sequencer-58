@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Sense, Stroke, TextureHandle};
@@ -8,15 +7,16 @@ use eframe::egui::{self, Align, Color32, Layout, RichText, Sense, Stroke, Textur
 use crate::arpeggiator::{Arpeggiator, build_arp_sequence};
 use crate::engine::next_timed_index;
 use crate::generator::{GenerationMode, generate_lane};
+use crate::host::{Engine, Host, HostEvent, Port};
 use crate::library::{
     AppSettings, PROJECT_EXTENSION, ProjectCard, UI_ZOOM_MAX, UI_ZOOM_MIN, default_settings_path,
     load_settings, save_settings,
 };
-use crate::midi::{
-    MidiEvent, MidiInputEvent, MidiInputMessage, MidiInputService, MidiService, MidiStatus,
-    NoteInput, control_change, decode_note, note_off, note_on, sound_selection_messages,
-};
 use crate::midi_export::{ExportLayout, export_song_as};
+use crate::midi_message::{
+    MidiInputMessage, MidiStatus, NoteInput, control_change, decode_note, note_off, note_on,
+    sound_selection_messages,
+};
 use crate::model::{
     ArpMode, AutomationLane, Chain, ClipTransition, DeviceProfile, Direction, DrumNote,
     GeneratorRole, LaneGeneratorConfig, LaneKind, MidiClockMode, MusicalScale, NoteEvent,
@@ -26,7 +26,6 @@ use crate::model::{
 };
 use crate::persistence::{default_autosave_path, load_project, save_project_atomic};
 use crate::presets::{ArpPreset, PresetLibrary, default_preset_path, load_presets, save_presets};
-use crate::sequencer::{SequencerCore, SequencerThread, SharedCore, lock};
 use crate::step_edit::{self, StepClipboard, StepRange};
 use crate::take_edit::{self, TakeClipboard};
 use crate::theme;
@@ -119,16 +118,14 @@ enum GeneratorAction {
 pub struct KlausApp {
     pub project: Project,
     transport: Transport,
-    /// Gemeinsamer Zustand mit dem Sequencer-Thread; wird beim ersten Frame angelegt.
-    sequencer_core: Option<SharedCore>,
-    sequencer_thread: Option<SequencerThread>,
+    /// Stellt MIDI-Ports und Klangerzeuger: echte Ports oder später die DAW.
+    host: Box<dyn Host>,
     mode: WorkMode,
     selected_lane: usize,
     selected_step: usize,
     global_live_skip: bool,
     about_open: bool,
     splash_texture: TextureHandle,
-    midi: MidiService,
     midi_ports: Vec<String>,
     selected_output: Option<String>,
     midi_status: MidiStatus,
@@ -157,7 +154,6 @@ pub struct KlausApp {
     /// Wartet auf die Antwort, was mit ungesicherten Änderungen geschieht.
     pending_request: Option<ProjectRequest>,
     save_status: String,
-    midi_input: MidiInputService,
     midi_input_ports: Vec<String>,
     selected_input: Option<String>,
     midi_input_status: MidiStatus,
@@ -227,10 +223,10 @@ pub struct KlausApp {
 }
 
 impl KlausApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, host: Box<dyn Host>) -> Self {
         theme::install(&cc.egui_ctx);
         let image = image::load_from_memory(include_bytes!(
-            "../../assets/klaussequencer58-info-splash.png"
+            "../../../../assets/klaussequencer58-info-splash.png"
         ))
         .expect("kanonische Splashgrafik muss lesbar sein")
         .to_rgba8();
@@ -382,15 +378,13 @@ impl KlausApp {
         Self {
             project,
             transport: Transport::default(),
-            sequencer_core: None,
-            sequencer_thread: None,
+            host,
             mode: WorkMode::Edit,
             selected_lane,
             selected_step: 0,
             global_live_skip: false,
             about_open: !promo_capture && !timeline_capture && !composer_capture,
             splash_texture,
-            midi: MidiService::new(),
             midi_ports: Vec::new(),
             selected_output,
             midi_status: MidiStatus::Disconnected,
@@ -410,7 +404,6 @@ impl KlausApp {
             folder_cards: Vec::new(),
             pending_request: None,
             save_status,
-            midi_input: MidiInputService::new(),
             midi_input_ports: Vec::new(),
             selected_input: None,
             midi_input_status: MidiStatus::Disconnected,
@@ -478,20 +471,22 @@ impl eframe::App for KlausApp {
         // Projekt und Transport für die Dauer dieses Frames vom Sequencer-Thread
         // ausleihen. Der Thread wartet so lange; dank Vorausplanung ist das nicht
         // hörbar, solange ein Frame kürzer ist als die Vorausplanung.
-        let core = self.ensure_sequencer();
-        let mut shared = lock(&core);
-        std::mem::swap(&mut self.project, &mut shared.project);
-        std::mem::swap(&mut self.transport, &mut shared.transport);
-        std::mem::swap(&mut self.arp, &mut shared.arp);
-        if let Some(status) = shared.clock_status.take() {
+        let report = self.host.begin_frame(Engine {
+            project: &mut self.project,
+            transport: &mut self.transport,
+            arp: &mut self.arp,
+        });
+        if let Some(status) = report.status {
             self.clock_status = status;
         }
-        self.last_external_clock = shared.last_external_clock;
+        self.last_external_clock = report.last_external_clock;
         self.frame(ui);
         self.arp.chain = self.selected_chain_index();
-        std::mem::swap(&mut self.project, &mut shared.project);
-        std::mem::swap(&mut self.transport, &mut shared.transport);
-        std::mem::swap(&mut self.arp, &mut shared.arp);
+        self.host.end_frame(Engine {
+            project: &mut self.project,
+            transport: &mut self.transport,
+            arp: &mut self.arp,
+        });
     }
 }
 
@@ -518,36 +513,13 @@ fn is_compact(ctx: &egui::Context) -> bool {
 }
 
 impl KlausApp {
-    /// Startet beim ersten Frame den Sequencer-Thread und übergibt ihm Projekt
-    /// und Transport. Tests, die nur einzelne Panels zeichnen, starten keinen Thread.
-    fn ensure_sequencer(&mut self) -> SharedCore {
-        if let Some(core) = &self.sequencer_core {
-            return Arc::clone(core);
-        }
-        let project = std::mem::take(&mut self.project);
-        let transport = std::mem::take(&mut self.transport);
-        let arp = std::mem::take(&mut self.arp);
-        let core = Arc::new(Mutex::new(SequencerCore::new(project, transport, arp)));
-        self.sequencer_thread = Some(SequencerThread::spawn(
-            Arc::clone(&core),
-            self.midi.sender(),
-            self.midi_input.take_clock_receiver(),
-        ));
-        self.sequencer_core = Some(Arc::clone(&core));
-        core
-    }
-
-    /// Holt Projekt und Transport endgültig vom Sequencer-Thread zurück.
+    /// Holt Projekt und Transport endgültig vom Klangerzeuger zurück.
     fn shutdown_sequencer(&mut self) {
-        if let Some(mut thread) = self.sequencer_thread.take() {
-            thread.stop();
-        }
-        if let Some(core) = self.sequencer_core.take() {
-            let mut shared = lock(&core);
-            std::mem::swap(&mut self.project, &mut shared.project);
-            std::mem::swap(&mut self.transport, &mut shared.transport);
-            std::mem::swap(&mut self.arp, &mut shared.arp);
-        }
+        self.host.shutdown(Engine {
+            project: &mut self.project,
+            transport: &mut self.transport,
+            arp: &mut self.arp,
+        });
     }
 
     fn frame(&mut self, root: &mut egui::Ui) {
@@ -673,7 +645,7 @@ mod tests {
     fn toolbar_panels_reserve_their_touch_control_height() {
         let ctx = eframe::egui::Context::default();
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc);
+        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
         // Keep Drop's autosave away from the user's project.
         let autosave =
             std::env::temp_dir().join(format!("klaus-layout-test-{}.json", std::process::id()));
@@ -739,7 +711,7 @@ mod tests {
     fn chain_matrix_scrolls_when_the_window_is_short() {
         let ctx = eframe::egui::Context::default();
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc);
+        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
         // Keep Drop's autosave away from the user's project.
         let autosave = std::env::temp_dir().join(format!(
             "klaus-matrix-layout-test-{}.json",
@@ -784,7 +756,7 @@ mod tests {
     fn piano_roll_honors_a_resized_height_and_exposes_more_rows() {
         let ctx = eframe::egui::Context::default();
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc);
+        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
         // Keep Drop's autosave away from the user's project.
         let autosave = std::env::temp_dir().join(format!(
             "klaus-piano-roll-layout-test-{}.json",
@@ -854,7 +826,7 @@ mod tests {
     fn piano_roll_workspace_opens_with_a_large_editing_area() {
         let ctx = eframe::egui::Context::default();
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc);
+        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
         // Keep Drop's autosave away from the user's project.
         let autosave = std::env::temp_dir().join(format!(
             "klaus-piano-roll-workspace-test-{}.json",
@@ -907,7 +879,7 @@ mod tests {
     fn scene_timeline_switches_at_bar_boundaries_and_stops_at_the_end() {
         let ctx = eframe::egui::Context::default();
         let cc = eframe::CreationContext::_new_kittest(ctx);
-        let mut app = super::KlausApp::new(&cc);
+        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
         let autosave = std::env::temp_dir().join(format!(
             "klaus-scene-timeline-test-{}.json",
             std::process::id()
@@ -1047,7 +1019,7 @@ mod tests {
     fn test_app(name: &str) -> (eframe::egui::Context, super::KlausApp, std::path::PathBuf) {
         let ctx = eframe::egui::Context::default();
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc);
+        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
         let autosave =
             std::env::temp_dir().join(format!("klaus-{name}-test-{}.json", std::process::id()));
         app.autosave_path = autosave.clone();
@@ -1746,7 +1718,7 @@ mod tests {
     fn inspector_offers_ab_conditions_without_clipping() {
         let ctx = eframe::egui::Context::default();
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc);
+        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
         let autosave = std::env::temp_dir().join(format!(
             "klaus-inspector-ab-test-{}.json",
             std::process::id()
@@ -2152,34 +2124,6 @@ mod tests {
             assert!(step as f32 * zoom >= 36.0, "Zoom {zoom}: Schritt {step}");
         }
         assert_eq!(super::composer::ruler_step(96.0), 1);
-    }
-
-    #[test]
-    fn sequencer_handoff_keeps_project_and_transport_intact() {
-        let ctx = eframe::egui::Context::default();
-        let cc = eframe::CreationContext::_new_kittest(ctx);
-        let mut app = super::KlausApp::new(&cc);
-        let autosave = std::env::temp_dir().join(format!(
-            "klaus-sequencer-handoff-test-{}.json",
-            std::process::id()
-        ));
-        app.autosave_path = autosave.clone();
-        app.project = crate::model::Project::demo();
-        app.project.bpm = 97.0;
-        app.transport.scene_status = "HANDOFF".to_owned();
-
-        let core = app.ensure_sequencer();
-        assert_eq!(super::lock(&core).project.bpm, 97.0);
-        assert_eq!(super::lock(&core).transport.scene_status, "HANDOFF");
-        assert!(app.sequencer_thread.is_some());
-
-        app.shutdown_sequencer();
-        assert_eq!(app.project.bpm, 97.0);
-        assert_eq!(app.transport.scene_status, "HANDOFF");
-        assert!(app.sequencer_thread.is_none());
-
-        drop(app);
-        let _ = std::fs::remove_file(autosave);
     }
 
     #[test]

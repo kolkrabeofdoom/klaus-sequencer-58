@@ -143,7 +143,7 @@ impl KlausApp {
     /// Tauscht das Projekt aus und setzt Transport, Auswahl und Verlauf zurück.
     fn replace_project(&mut self, project: Project, path: Option<PathBuf>) {
         self.transport.engine.stop();
-        self.midi.panic();
+        self.host.panic();
         self.project = project;
         self.project_path = path;
         self.selected_lane = self.selected_lane.min(self.project.lanes.len() - 1);

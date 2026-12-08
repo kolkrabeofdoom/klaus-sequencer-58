@@ -6,6 +6,11 @@ use std::time::{Duration, Instant};
 
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 
+pub use klaus_core::midi_message::{
+    MidiInputMessage, MidiStatus, NoteInput, control_change, decode_note, is_clock_status,
+    note_off, note_on, panic_messages, program_change, sound_selection_messages,
+};
+
 const COMMAND_QUEUE_SIZE: usize = 4096;
 const IDLE_POLL: Duration = Duration::from_millis(100);
 /// Längste Schlafphase, solange Nachrichten anstehen.
@@ -16,24 +21,9 @@ const IDLE_POLL: Duration = Duration::from_millis(100);
 const PRECISE_SLEEP: Duration = Duration::from_millis(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MidiStatus {
-    Disconnected,
-    Connecting(String),
-    Connected(String),
-    Error(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MidiEvent {
     Ports(Vec<String>),
     Status(MidiStatus),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MidiInputMessage {
-    pub timestamp_micros: u64,
-    pub data: [u8; 3],
-    pub len: u8,
 }
 
 /// Eingehendes MIDI-Realtime-Byte für Clock, Start, Continue oder Stop.
@@ -54,19 +44,6 @@ pub enum MidiInputEvent {
     Ports(Vec<String>),
     Status(MidiStatus),
     Message(MidiInputMessage),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoteInput {
-    On {
-        channel: u8,
-        pitch: u8,
-        velocity: u8,
-    },
-    Off {
-        channel: u8,
-        pitch: u8,
-    },
 }
 
 enum MidiCommand {
@@ -293,77 +270,6 @@ impl Drop for MidiService {
     }
 }
 
-pub fn note_on(channel: u8, pitch: u8, velocity: u8) -> [u8; 3] {
-    [
-        0x90 | channel.saturating_sub(1).min(15),
-        pitch.min(127),
-        velocity.min(127),
-    ]
-}
-
-pub fn note_off(channel: u8, pitch: u8) -> [u8; 3] {
-    [0x80 | channel.saturating_sub(1).min(15), pitch.min(127), 0]
-}
-
-pub fn control_change(channel: u8, controller: u8, value: u8) -> [u8; 3] {
-    [
-        0xB0 | channel.saturating_sub(1).min(15),
-        controller.min(127),
-        value.min(127),
-    ]
-}
-
-pub fn program_change(channel: u8, program: u8) -> [u8; 3] {
-    [
-        0xC0 | channel.saturating_sub(1).min(15),
-        program.min(127),
-        0,
-    ]
-}
-
-pub fn sound_selection_messages(
-    channel: u8,
-    bank_msb: Option<u8>,
-    bank_lsb: Option<u8>,
-    program: u8,
-) -> Vec<([u8; 3], u8)> {
-    let mut messages = Vec::with_capacity(3);
-    if let Some(value) = bank_msb {
-        messages.push((control_change(channel, 0, value), 3));
-    }
-    if let Some(value) = bank_lsb {
-        messages.push((control_change(channel, 32, value), 3));
-    }
-    messages.push((program_change(channel, program), 2));
-    messages
-}
-
-pub fn panic_messages() -> Vec<[u8; 3]> {
-    let mut messages = Vec::with_capacity(32);
-    for channel in 0_u8..16 {
-        messages.push([0xB0 | channel, 123, 0]);
-        messages.push([0xB0 | channel, 120, 0]);
-    }
-    messages
-}
-
-pub fn decode_note(message: MidiInputMessage) -> Option<NoteInput> {
-    if message.len < 3 {
-        return None;
-    }
-    let channel = (message.data[0] & 0x0F) + 1;
-    let pitch = message.data[1].min(127);
-    match message.data[0] & 0xF0 {
-        0x90 if message.data[2] > 0 => Some(NoteInput::On {
-            channel,
-            pitch,
-            velocity: message.data[2].min(127),
-        }),
-        0x80 | 0x90 => Some(NoteInput::Off { channel, pitch }),
-        _ => None,
-    }
-}
-
 fn worker_loop(command_rx: Receiver<MidiCommand>, event_tx: mpsc::Sender<MidiEvent>) {
     let mut connection: Option<MidiOutputConnection> = None;
     let mut pending = BinaryHeap::<ScheduledMessage>::new();
@@ -527,11 +433,6 @@ fn connect_output(name: &str) -> Result<MidiOutputConnection, String> {
     output
         .connect(port, "K.L.A.U.S. MIDI Out")
         .map_err(|error| format!("Verbindung zu '{name}' fehlgeschlagen: {error}"))
-}
-
-/// Realtime-Bytes, die der Sequencer-Thread im Follower-Modus auswertet.
-pub fn is_clock_status(status: u8) -> bool {
-    matches!(status, 0xF8 | 0xFA | 0xFB | 0xFC)
 }
 
 fn connect_input(

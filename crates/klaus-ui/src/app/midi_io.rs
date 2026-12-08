@@ -4,15 +4,15 @@ use super::*;
 
 impl KlausApp {
     pub(super) fn poll_midi_events(&mut self) {
-        while let Some(event) = self.midi.poll_event() {
+        while let Some(event) = self.host.poll_event() {
             match event {
-                MidiEvent::Ports(ports) => {
+                HostEvent::Ports(Port::Output, ports) => {
                     self.midi_ports = ports;
                     if self.selected_output.is_none() && self.midi_ports.len() == 1 {
                         self.selected_output = self.midi_ports.first().cloned();
                     }
                 }
-                MidiEvent::Status(status) => {
+                HostEvent::Status(Port::Output, status) => {
                     let became_connected = !matches!(self.midi_status, MidiStatus::Connected(_))
                         && matches!(status, MidiStatus::Connected(_));
                     self.midi_status = status;
@@ -20,18 +20,14 @@ impl KlausApp {
                         self.send_automatic_sounds();
                     }
                 }
-            }
-        }
-        while let Some(event) = self.midi_input.poll_event() {
-            match event {
-                MidiInputEvent::Ports(ports) => {
+                HostEvent::Ports(Port::Input, ports) => {
                     self.midi_input_ports = ports;
                     if self.selected_input.is_none() && self.midi_input_ports.len() == 1 {
                         self.selected_input = self.midi_input_ports.first().cloned();
                     }
                 }
-                MidiInputEvent::Status(status) => self.midi_input_status = status,
-                MidiInputEvent::Message(message) => self.handle_midi_input(message),
+                HostEvent::Status(Port::Input, status) => self.midi_input_status = status,
+                HostEvent::Input(message) => self.handle_midi_input(message),
             }
         }
     }
@@ -53,7 +49,7 @@ impl KlausApp {
                 Some(NoteInput::Off { pitch, .. }) => note_off(channel, pitch),
                 None => message.data,
             };
-            self.midi.schedule(Instant::now(), forwarded);
+            self.host.send(forwarded, 3);
         }
 
         let Some(note) = decoded else {
@@ -157,7 +153,7 @@ impl KlausApp {
     pub(super) fn clear_arp_latch(&mut self) {
         self.arp.clear_latch();
         // Weich: Noten beenden, ohne vorausgeplante Steps zu verwerfen.
-        self.midi.sender().schedule_panic(Instant::now());
+        self.host.release_notes();
         self.arp_status = "LATCH GELEERT".to_owned();
     }
 
@@ -241,12 +237,11 @@ impl KlausApp {
             self.sound_status = format!("{} · SOUND-ZIEL IST AUS", chain.name);
             return;
         }
-        let now = Instant::now();
         let channel = chain.route.channel.clamp(1, 16);
         for (message, len) in
             sound_selection_messages(channel, sound.bank_msb, sound.bank_lsb, sound.program)
         {
-            self.midi.schedule_short(now, message, len);
+            self.host.send(message, len);
         }
         self.sound_status = format!(
             "{} · BANK {}:{} · PROGRAMM {} GESENDET",

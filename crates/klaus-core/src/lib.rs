@@ -11,6 +11,7 @@ pub mod generator;
 pub mod library;
 pub mod midi_export;
 pub mod midi_import;
+pub mod midi_message;
 pub mod model;
 pub mod persistence;
 pub mod presets;

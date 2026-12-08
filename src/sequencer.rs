@@ -48,6 +48,9 @@ pub struct SequencerCore {
     pub clock_status: Option<String>,
     /// Anzahl der Noten, die nach einer Blockade zu spät gewesen wären.
     pub late_notes_dropped: u64,
+    /// Projekt und Transport sind gerade an die Oberfläche verliehen; der
+    /// Thread plant dann nichts und wartet aufs nächste Aufwachen.
+    pub lent_to_ui: bool,
 }
 
 impl SequencerCore {
@@ -61,6 +64,7 @@ impl SequencerCore {
             last_external_clock: None,
             clock_status: None,
             late_notes_dropped: 0,
+            lent_to_ui: false,
         }
     }
 }
@@ -390,6 +394,11 @@ impl SequencerThread {
                 while !thread_stop.load(Ordering::Relaxed) {
                     {
                         let mut core = lock(&core);
+                        if core.lent_to_ui {
+                            drop(core);
+                            thread::sleep(TICK);
+                            continue;
+                        }
                         let mut planned = Vec::new();
                         if let Some(clock_rx) = &clock_rx {
                             while let Ok(message) = clock_rx.try_recv() {
