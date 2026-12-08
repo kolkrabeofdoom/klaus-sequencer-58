@@ -38,7 +38,12 @@ impl KlausApp {
         let arp_enabled = selected_chain
             .and_then(|index| self.project.chains.get(index))
             .is_some_and(|chain| chain.arpeggiator.enabled);
-        if self.midi_thru && message.len == 3 && (!arp_enabled || decoded.is_none()) {
+        // Im Plug-in reicht die DAW den Eingang ohnehin durch.
+        if self.standalone
+            && self.midi_thru
+            && message.len == 3
+            && (!arp_enabled || decoded.is_none())
+        {
             let channel = selected_chain
                 .and_then(|index| self.project.chains.get(index))
                 .map_or(1, |chain| chain.route.channel.clamp(1, 16));

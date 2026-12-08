@@ -11,7 +11,7 @@ use std::sync::Arc;
 use nice_plug::midi::{Channel, Key, VoiceID};
 use nice_plug::prelude::*;
 
-use klaus_core::model::Project;
+use klaus_core::model::{LANE_COUNT, Project};
 
 pub mod bridge;
 pub mod editor;
@@ -33,14 +33,63 @@ pub struct Klaus {
     /// Vorab reservierte Puffer, damit der Audio-Thread nicht allokiert.
     generated: Vec<OutEvent>,
     merged: Vec<PluginNoteEvent<Self>>,
+    /// Zuletzt gesehener Wert des Szenen-Parameters; nur Änderungen starten.
+    last_scene_param: i32,
 }
 
-/// Noch keine Host-Parameter; die kommen mit v2.0. Das Projekt reist als
-/// Text im DAW-Projekt mit.
+/// Was die DAW automatisieren kann, dazu das Projekt, das als Text im
+/// DAW-Projekt mitreist.
 #[derive(Params)]
 pub struct KlausParams {
     #[persist = "project"]
     pub project: ProjectStore,
+    /// Szene starten: 0 heißt „nichts tun“, 1 die erste Szene usw. Eine
+    /// Änderung startet die Szene wie ein Klick in der Szenenleiste.
+    #[id = "scene"]
+    pub scene: IntParam,
+    /// Halbtöne für alle Melodie-Reihen.
+    #[id = "transpose"]
+    pub transpose: IntParam,
+    /// Reihen 1 bis 8 stummschalten.
+    #[nested(array, group = "Stumm")]
+    pub mutes: [MuteParam; LANE_COUNT],
+}
+
+#[derive(Params)]
+pub struct MuteParam {
+    #[id = "mute"]
+    pub muted: BoolParam,
+}
+
+impl Default for MuteParam {
+    fn default() -> Self {
+        Self {
+            muted: BoolParam::new("Stumm", false),
+        }
+    }
+}
+
+impl KlausParams {
+    fn new(project: ProjectStore) -> Self {
+        Self {
+            project,
+            scene: IntParam::new("Szene", 0, IntRange::Linear { min: 0, max: 32 })
+                .with_value_to_string(Arc::new(|value| {
+                    if value == 0 {
+                        "-".to_owned()
+                    } else {
+                        value.to_string()
+                    }
+                }))
+                .with_string_to_value(Arc::new(|text| match text.trim() {
+                    "-" | "" => Some(0),
+                    other => other.parse().ok(),
+                })),
+            transpose: IntParam::new("Transposition", 0, IntRange::Linear { min: -24, max: 24 })
+                .with_unit(" HT"),
+            mutes: Default::default(),
+        }
+    }
 }
 
 /// Das Projekt, mit dem das Plug-in startet: die Demo-Szene, nicht der
@@ -56,14 +105,13 @@ impl Default for Klaus {
         let project = start_project();
         let store = ProjectStore::with_project(&project);
         Self {
-            params: Arc::new(KlausParams {
-                project: store.clone(),
-            }),
+            params: Arc::new(KlausParams::new(store.clone())),
             player: Box::new(Player::new(project)),
             bridge: Bridge::new(store),
             editor_state: editor::default_state(),
             generated: Vec::with_capacity(1024),
             merged: Vec::with_capacity(2048),
+            last_scene_param: 0,
         }
     }
 }
@@ -189,14 +237,32 @@ impl Plugin for Klaus {
         } else if self.bridge.take_release() {
             self.player.release_notes(&mut self.generated);
         }
+        // Szenen aus Fenster und Automation, Parameter der DAW.
+        if let Some(scene) = self.bridge.take_scene_request() {
+            self.player.request_scene(scene);
+        }
+        let scene_param = self.params.scene.value();
+        if scene_param != self.last_scene_param {
+            self.last_scene_param = scene_param;
+            if scene_param > 0 {
+                self.player.request_scene(scene_param as usize - 1);
+            }
+        }
+        self.player.transpose = self.params.transpose.value() as i8;
+        for (muted, param) in self.player.param_mutes.iter_mut().zip(&self.params.mutes) {
+            *muted = param.muted.value();
+        }
         while let Some((data, len)) = self.bridge.take_live() {
             if len >= 2 {
                 self.generated.push(OutEvent { timing: 0, data });
             }
         }
         self.player.process(&block, &mut self.generated);
-        self.bridge
-            .publish(Feedback::from_engine(self.player.engine_view()));
+        self.bridge.publish(Feedback {
+            active_scene: self.player.project.active_scene,
+            queued_scene: self.player.transport.queued_scene,
+            ..Feedback::from_engine(self.player.engine_view())
+        });
 
         // Eingehende und eigene Ereignisse zeitlich sortiert zusammenführen;
         // CLAP verlangt aufsteigende Zeitpunkte. Beide Folgen sind schon
@@ -210,6 +276,27 @@ impl Plugin for Klaus {
             .filter_map(to_note_event)
             .peekable();
         while let Some(incoming) = context.next_event() {
+            // Noten vom Eingang auch ins Fenster, für Aufnahme und Akkorde.
+            match incoming {
+                NoteEvent::NoteOn {
+                    channel: Channel::Number(channel),
+                    key: Key::Number(key),
+                    velocity,
+                    ..
+                } => self.bridge.push_input([
+                    0x90 | (channel & 0x0F),
+                    key.min(127),
+                    ((velocity * 127.0).round() as u8).clamp(1, 127),
+                ]),
+                NoteEvent::NoteOff {
+                    channel: Channel::Number(channel),
+                    key: Key::Number(key),
+                    ..
+                } => self
+                    .bridge
+                    .push_input([0x80 | (channel & 0x0F), key.min(127), 0]),
+                _ => {}
+            }
             while let Some(own) = generated.next_if(|own| own.timing() < incoming.timing()) {
                 self.merged.push(own);
             }

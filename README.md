@@ -619,6 +619,8 @@ Die Reihenfolge ist bewusst gewählt: Ein Live-Instrument braucht zuerst verläs
 
 Das Plug-in ist ein CLAP-Plug-in mit der gewohnten K.L.A.U.S.-Oberfläche im Plug-in-Fenster. Ports, MIDI-Clock und die Transportknöpfe fehlen dort, denn das macht die DAW; alles andere lässt sich wie in der App bearbeiten und landet sofort im laufenden Plug-in und beim Speichern im DAW-Projekt. Es spielt im Takt der DAW, jede Kette auf ihrem MIDI-Kanal, und reicht eingehende Noten und das Audio unverändert durch. Hat das Projekt einen Song, spielt Klaus den Song ab Takt 1 der DAW, mit allen Szenenwechseln; sonst loopt er die aktive Szene. Die CI baut es bei jedem Lauf als Artefakt `KLAUS-Sequencer-58-CLAP-Windows-x64`; es ist noch kein Teil der Releases.
 
+**Live und automatisierbar:** Szenen startest du im Plug-in-Fenster wie in der App, im Takt der DAW. Für Automation gibt es die Regler „Szene“, „Transposition“ und „Stumm“ für jede Reihe. Noten vom Keyboard landen über den Eingang der DAW in Akkordeingabe und Step-Aufnahme.
+
 **Welches Projekt?** Ein neu eingefügtes Plug-in startet mit dem Projekt, das in der Standalone-App unter Info → Plug-in → „Dieses Projekt“ gewählt ist, sonst mit der Demo-Szene. Danach gehört das Projekt zur DAW: Es wird mit dem DAW-Projekt gespeichert und beim Öffnen wieder geladen. Ein späterer Wechsel des Startprojekts ändert bereits eingefügte Plug-ins nicht.
 
 1. `KLAUS-Sequencer-58.clap` nach `C:\Program Files\Common Files\CLAP` kopieren (Admin-Rechte nötig). Zrythm 1.x sucht nur dort, Reaper zusätzlich in `%LOCALAPPDATA%\Programs\Common\CLAP`.

@@ -10,7 +10,7 @@
 
 use klaus_core::engine::StepTrigger;
 use klaus_core::midi_message::control_change;
-use klaus_core::model::{MidiClockMode, Project};
+use klaus_core::model::{LANE_COUNT, LaneKind, MidiClockMode, Project};
 use klaus_core::render::{TimedMessage, step_messages};
 use klaus_core::transport::{Transport, TransportOutput};
 
@@ -53,6 +53,11 @@ impl OutEvent {
 pub struct Player {
     pub project: Project,
     pub transport: Transport,
+    /// Von der DAW automatisierbar: Reihen stummschalten, ohne das Projekt
+    /// zu ändern.
+    pub param_mutes: [bool; LANE_COUNT],
+    /// Von der DAW automatisierbar: Halbtöne für Melodie-Reihen.
+    pub transpose: i8,
     /// Mit Song-Clips spielt Klaus den Song ab Takt 1 der DAW, sonst loopt er
     /// die aktive Szene.
     song_mode: bool,
@@ -75,6 +80,8 @@ impl Player {
             song_mode: !project.song_clips.is_empty() && project.song_length_pulses() > 0,
             project,
             transport: Transport::default(),
+            param_mutes: [false; LANE_COUNT],
+            transpose: 0,
             expected_beats: None,
             clock: 0,
             pending: Vec::with_capacity(512),
@@ -109,6 +116,15 @@ impl Player {
             self.release_all(0, out);
         }
         old
+    }
+
+    /// Startet eine Szene wie in der App: sofort, wenn die DAW steht, sonst
+    /// an der nächsten Grenze nach der Szenen-Quantisierung des Projekts. Im
+    /// Song bestimmt der Song die Szenen.
+    pub fn request_scene(&mut self, scene_index: usize) {
+        if !self.song_mode && scene_index < self.project.scenes.len() {
+            self.transport.request_scene(&mut self.project, scene_index);
+        }
     }
 
     /// Beendet sofort alle klingenden Noten, etwa für eine Panik aus der Oberfläche.
@@ -232,12 +248,29 @@ impl Player {
             &mut self.triggers,
         );
         for trigger in &self.triggers {
+            if self.param_mutes.get(trigger.lane).copied().unwrap_or(false) {
+                continue;
+            }
+            let transpose = if self
+                .project
+                .lanes
+                .get(trigger.lane)
+                .is_some_and(|lane| lane.kind == LaneKind::Melody)
+            {
+                i16::from(self.transpose)
+            } else {
+                0
+            };
             self.scratch.clear();
             step_messages(&self.project, &self.transport, trigger, &mut self.scratch);
             for message in &self.scratch {
                 if message.len == 3 {
                     let at = to_sample(trigger.offset_seconds + message.offset_seconds);
-                    self.pending.push((at, message.data));
+                    let mut data = message.data;
+                    // An und Aus derselben Note werden gleich verschoben, eine
+                    // spätere Änderung der Transposition lässt also nichts hängen.
+                    data[1] = (i16::from(data[1]) + transpose).clamp(0, 127) as u8;
+                    self.pending.push((at, data));
                 }
             }
         }
@@ -504,6 +537,69 @@ mod tests {
         assert!(
             out.iter().skip(1).any(OutEvent::is_note_on),
             "Step auf Viertel 3"
+        );
+    }
+
+    #[test]
+    fn daw_mute_silences_a_lane_and_transpose_shifts_melodies() {
+        let mut muted = player();
+        muted.param_mutes[0] = true;
+        let ons = note_ons(&mut muted, 0.0, 512, 40);
+        assert!(ons.is_empty(), "Reihe 1 ist stumm: {ons:?}");
+
+        let mut player = player();
+        player.transpose = 7;
+        let mut out = Vec::new();
+        let mut pitches = Vec::new();
+        for index in 0..40_u32 {
+            out.clear();
+            player.process(&block(f64::from(index * 512) / RATE * 2.0, 512), &mut out);
+            pitches.extend(out.iter().map(|event| (event.is_note_on(), event.data[1])));
+        }
+        assert!(!pitches.is_empty());
+        assert!(pitches.iter().all(|(_, pitch)| *pitch == 67), "C4 + 7 = G4");
+        // Transposition während eine Note klingt: Das Aus passt zum An.
+        player.transpose = -12;
+        out.clear();
+        player.process(
+            &Block {
+                playing: false,
+                ..block(0.0, 512)
+            },
+            &mut out,
+        );
+        assert!(out.iter().all(|event| event.data[1] == 67));
+    }
+
+    #[test]
+    fn scene_requests_apply_now_when_stopped_and_on_the_bar_when_playing() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../installer/beispiele/Kosmische Kadenz.klaus58");
+        let mut project = klaus_core::persistence::load_project(&path).expect("Beispiel lädt");
+        // Ohne Song, damit die Szenen frei starten dürfen.
+        project.song_clips.clear();
+        project.bpm = 120.0;
+        assert!(project.scenes.len() >= 2, "Beispiel hat mehrere Szenen");
+        let mut player = Player::new(project);
+        player.request_scene(1);
+        assert_eq!(player.project.active_scene, Some(1), "steht: sofort");
+
+        let mut out = Vec::new();
+        player.process(&block(0.0, 512), &mut out);
+        player.request_scene(0);
+        assert_eq!(player.transport.queued_scene, Some(0), "läuft: vorgemerkt");
+        // Ein Takt bei 120 BPM sind 96000 Samples.
+        let mut index = 1_u32;
+        while player.project.active_scene != Some(0) {
+            out.clear();
+            player.process(&block(f64::from(index * 512) / RATE * 2.0, 512), &mut out);
+            index += 1;
+            assert!(index < 400, "Szene startet nicht");
+        }
+        let started_at = u64::from(index * 512);
+        assert!(
+            (96_000..96_000 + 512).contains(&started_at),
+            "Start bei Sample {started_at}"
         );
     }
 

@@ -124,3 +124,31 @@ fn song_with_scene_changes_does_not_allocate_after_one_pass() {
     pass(&mut player, &mut out);
     assert_eq!(allocations() - before, 0, "Song mit Szenenwechseln");
 }
+
+#[test]
+fn live_scene_launches_mutes_and_transpose_do_not_allocate() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../installer/beispiele/Kosmische Kadenz.klaus58");
+    let mut project = klaus_core::persistence::load_project(&path).expect("Beispiel lädt");
+    project.song_clips.clear();
+    let scenes = project.scenes.len();
+    let mut player = Player::new(project);
+    let mut out = Vec::with_capacity(4096);
+    let beats_per_block = 512.0 / 48_000.0 * 2.0;
+
+    let pass = |player: &mut Player, out: &mut Vec<_>| {
+        for index in 0..3_000_u32 {
+            if index % 300 == 0 {
+                player.request_scene(index as usize / 300 % scenes);
+                player.transpose = (index / 300 % 5) as i8 - 2;
+                player.param_mutes[(index / 300 % 8) as usize] ^= true;
+            }
+            out.clear();
+            player.process(&block(f64::from(index) * beats_per_block, true, None), out);
+        }
+    };
+    pass(&mut player, &mut out);
+    let before = allocations();
+    pass(&mut player, &mut out);
+    assert_eq!(allocations() - before, 0, "Szenen, Stumm und Transposition");
+}

@@ -63,6 +63,13 @@ pub trait Host: Send {
         true
     }
 
+    /// Szene starten. Liefert `true`, wenn der Host das übernimmt (Plug-in:
+    /// der Audio-Thread startet sie im Takt der DAW); sonst startet die
+    /// Oberfläche sie selbst über ihren Transport.
+    fn request_scene(&mut self, _scene_index: usize) -> bool {
+        false
+    }
+
     /// Fragt die verfügbaren Ports neu ab; die Antwort kommt als [`HostEvent::Ports`].
     fn refresh_ports(&mut self, port: Port);
     fn connect(&mut self, port: Port, name: String);
