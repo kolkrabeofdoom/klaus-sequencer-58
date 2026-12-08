@@ -29,7 +29,7 @@ impl KlausApp {
             .default_width(900.0)
             .default_height(360.0)
             .resizable(true)
-            .frame(egui::Frame::window(&ctx.style()).fill(Color32::from_rgb(8, 13, 17)))
+            .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(8, 13, 17)))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.heading(RichText::new("SZENENFAHRPLAN").color(theme::CYAN));

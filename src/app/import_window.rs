@@ -103,7 +103,7 @@ impl KlausApp {
             .open(&mut open)
             .default_width(620.0)
             .resizable(true)
-            .frame(egui::Frame::window(&ctx.style()).fill(Color32::from_rgb(10, 15, 18)))
+            .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(10, 15, 18)))
             .show(ctx, |ui| {
                 ui.heading(RichText::new(&dialog.file_name).color(theme::CYAN));
                 let tempo = dialog

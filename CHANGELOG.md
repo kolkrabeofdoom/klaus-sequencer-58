@@ -5,6 +5,16 @@
 - Plug-in-Konzept in `docs/konzept-plugin.md`: CLAP zuerst, VST3 danach, nice-plug als Framework, Timing im Host-Takt, Workspace-Umbau als Vorstufe
 - Fahrplan um v1.2 (Umbau), v2.0 (CLAP-Plug-in) und v2.1 (VST3) ergänzt
 
+### v1.2 – Klaus räumt auf (erscheint mit 2.0)
+
+- egui und eframe von 0.32 auf 0.37, die Version, die auch der egui-Adapter des Plug-in-Frameworks nutzt
+- Panels hängen jetzt an der Wurzel-Oberfläche statt am Kontext (`egui::Panel` statt `TopBottomPanel`/`SidePanel`), `App::ui` statt `App::update`
+- Wischen scrollt Listen nur noch per Touch, nicht mehr mit gedrückter Maustaste (neuer egui-Standard); Malen per Maus über die Matrix klappt dadurch ohne Mitscrollen
+- Szenenleiste: In schmalen Fenstern ist das Namensfeld kürzer, und die Szenentasten rücken bei Platzmangel in eine eigene Zeile, statt über den Rand zu ragen
+- großes Piano-Roll-Fenster startet 20 Punkte höher, damit der Notenbereich so groß bleibt wie vorher
+- mindestens Rust 1.95 (Vorgabe von egui 0.37), auch in der CI
+- Linux-Build braucht zusätzlich die Wayland-Header (`libwayland-dev`, `wayland-devel` bzw. `wayland`), README und CI ergänzt
+
 ## 1.1.0 – Klaus bekommt Fingerspitzengefühl (Dezember 2026)
 
 K.L.A.U.S. passt jetzt auch auf kleine Convertibles bei hoher Windows-Skalierung und lernt die üblichen Touch-Gesten.

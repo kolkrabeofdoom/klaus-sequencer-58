@@ -14,9 +14,9 @@ impl KlausApp {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .frame(egui::Frame::window(&ctx.style()).fill(Color32::from_rgb(9, 13, 15)))
+            .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(9, 13, 15)))
             .show(ctx, |ui| {
-                let width = 720.0_f32.min(ui.ctx().screen_rect().width() * 0.72);
+                let width = 720.0_f32.min(ui.ctx().content_rect().width() * 0.72);
                 let size = egui::vec2(width, width / 16.0 * 9.0);
                 ui.add(egui::Image::new(texture).fit_to_exact_size(size));
                 ui.horizontal(|ui| {

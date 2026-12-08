@@ -31,17 +31,15 @@ impl KlausApp {
     /// Startverhalten aus `main`: eine übergebene Projektdatei öffnen (etwa
     /// per Doppelklick im Explorer), sonst auf Wunsch den Browser zeigen.
     pub fn open_at_start(&mut self, path: Option<PathBuf>) {
-        match path {
-            Some(path) => {
-                if self.open_project_path(path) {
-                    self.about_open = false;
-                }
-            }
-            None if self.settings.show_browser_on_start => {
+        let Some(path) = path else {
+            if self.settings.show_browser_on_start {
                 self.about_open = false;
                 self.open_project_browser();
             }
-            None => {}
+            return;
+        };
+        if self.open_project_path(path) {
+            self.about_open = false;
         }
     }
 
@@ -112,8 +110,8 @@ impl KlausApp {
             .default_height(560.0)
             .resizable(true)
             .pivot(egui::Align2::CENTER_CENTER)
-            .default_pos(ctx.screen_rect().center())
-            .frame(egui::Frame::window(&ctx.style()).fill(Color32::from_rgb(10, 15, 18)))
+            .default_pos(ctx.content_rect().center())
+            .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(10, 15, 18)))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let big = |label: &str, color: Color32| {
@@ -352,7 +350,7 @@ fn project_card(
         let close_response = ui
             .interact(
                 close,
-                ui.id().with(("forget_recent", &card.path)),
+                ui.scope_id().with(("forget_recent", &card.path)),
                 Sense::click(),
             )
             .on_hover_text("Aus der Liste entfernen; die Datei bleibt");

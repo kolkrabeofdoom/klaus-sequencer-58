@@ -48,7 +48,7 @@ impl KlausApp {
             .open(&mut open)
             .default_width(720.0)
             .resizable(true)
-            .frame(egui::Frame::window(&ctx.style()).fill(Color32::from_rgb(10, 15, 18)))
+            .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(10, 15, 18)))
             .show(ctx, |ui| {
                 ui.heading(RichText::new("GANZE SZENE · ABGESTIMMTE ROLLEN").color(theme::CYAN));
                 ui.label(

@@ -73,7 +73,7 @@ impl KlausApp {
             .default_width(1120.0)
             .default_height(650.0)
             .resizable(true)
-            .frame(egui::Frame::window(&ctx.style()).fill(Color32::from_rgb(8, 13, 17)))
+            .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(8, 13, 17)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading(RichText::new("SONG-ARRANGEMENT").color(theme::ORANGE));
@@ -916,7 +916,7 @@ pub(super) fn song_timeline(ui: &mut egui::Ui, view: &TimelineView<'_>) -> Timel
     for (lane, lane_rect) in lane_rects.iter().enumerate() {
         let lane_response = ui.interact(
             *lane_rect,
-            ui.id().with(("automation_lane", lane)),
+            ui.scope_id().with(("automation_lane", lane)),
             Sense::click_and_drag(),
         );
         // Der Punkt wird dort gesucht, wo Finger oder Maus aufgesetzt haben:

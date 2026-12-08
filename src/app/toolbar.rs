@@ -4,11 +4,11 @@ use super::labels::*;
 use super::*;
 
 impl KlausApp {
-    pub(super) fn top_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("top_bar")
-            .min_height(68.0)
+    pub(super) fn top_bar(&mut self, root: &mut egui::Ui) {
+        egui::Panel::top("top_bar")
+            .min_size(68.0)
             .frame(egui::Frame::new().fill(Color32::from_rgb(9, 13, 15)))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 ui.add_space(7.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(10.0);
@@ -136,15 +136,15 @@ impl KlausApp {
             });
     }
 
-    pub(super) fn project_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("project_bar")
-            .min_height(50.0)
+    pub(super) fn project_bar(&mut self, root: &mut egui::Ui) {
+        egui::Panel::top("project_bar")
+            .min_size(50.0)
             .frame(
                 egui::Frame::new()
                     .fill(Color32::from_rgb(10, 15, 18))
                     .inner_margin(egui::Margin::symmetric(12, 4)),
             )
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     if is_compact(ui.ctx()) {
                         if ui
@@ -232,13 +232,13 @@ impl KlausApp {
                     {
                         self.composer_open = true;
                     }
-                    if ui.ctx().screen_rect().width() >= NARROW_WIDTH {
+                    if ui.ctx().content_rect().width() >= NARROW_WIDTH {
                         ui.separator();
                         self.clock_controls(ui);
                     }
                     // Der Dateiname braucht Platz; in schmalen Fenstern verrät
                     // ihn der Tooltip von PROJEKTE.
-                    if ui.ctx().screen_rect().width() >= WIDE_WIDTH {
+                    if ui.ctx().content_rect().width() >= WIDE_WIDTH {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let file = self
                                 .project_path
@@ -298,17 +298,17 @@ impl KlausApp {
         );
     }
 
-    pub(super) fn midi_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("midi_bar")
-            .min_height(76.0)
+    pub(super) fn midi_bar(&mut self, root: &mut egui::Ui) {
+        egui::Panel::top("midi_bar")
+            .min_size(76.0)
             .frame(
                 egui::Frame::new()
                     .fill(Color32::from_rgb(12, 18, 21))
                     .inner_margin(egui::Margin::symmetric(12, 4)),
             )
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if ui.ctx().screen_rect().width() < NARROW_WIDTH {
+                    if ui.ctx().content_rect().width() < NARROW_WIDTH {
                         self.clock_controls(ui);
                         ui.separator();
                     }
@@ -451,15 +451,15 @@ impl KlausApp {
             });
     }
 
-    pub(super) fn scenes_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("scenes_bar")
-            .min_height(64.0)
+    pub(super) fn scenes_bar(&mut self, root: &mut egui::Ui) {
+        egui::Panel::top("scenes_bar")
+            .min_size(64.0)
             .frame(
                 egui::Frame::new()
                     .fill(Color32::from_rgb(13, 19, 22))
                     .inner_margin(egui::Margin::symmetric(12, 5)),
             )
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("SCENES").color(theme::CYAN).strong())
                         .on_hover_text(&self.transport.scene_status);
@@ -561,8 +561,15 @@ impl KlausApp {
                     if let Some(index) = self.project.active_scene
                         && let Some(scene) = self.project.scenes.get_mut(index)
                     {
+                        // In schmalen Fenstern lässt ein kürzeres Namensfeld
+                        // den Szenentasten Platz in derselben Zeile.
+                        let width = if ui.ctx().content_rect().width() < NARROW_WIDTH {
+                            96.0
+                        } else {
+                            132.0
+                        };
                         ui.add_sized(
-                            [132.0, 36.0],
+                            [width, 36.0],
                             egui::TextEdit::singleline(&mut scene.name).hint_text("Szenenname"),
                         );
                     }
@@ -574,8 +581,14 @@ impl KlausApp {
                         .enumerate()
                         .map(|(index, scene)| (index, scene.name.clone()))
                         .collect();
+                    // Reicht der Rest der Zeile nicht für ein paar Szenen,
+                    // beginnen die Szenen in einer neuen Zeile.
+                    if ui.available_size_before_wrap().x < 80.0 {
+                        ui.end_row();
+                    }
                     egui::ScrollArea::horizontal()
                         .id_salt("scene_buttons")
+                        .max_width(ui.available_size_before_wrap().x)
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 for (index, name) in scenes {
@@ -605,7 +618,7 @@ impl KlausApp {
                         });
                     // Die Statuszeile braucht Platz; in schmalen Fenstern steht
                     // sie im Tooltip von SCENES.
-                    if ui.ctx().screen_rect().width() >= WIDE_WIDTH {
+                    if ui.ctx().content_rect().width() >= WIDE_WIDTH {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
                                 RichText::new(&self.transport.scene_status)

@@ -4,12 +4,12 @@ use super::labels::*;
 use super::*;
 
 impl KlausApp {
-    pub(super) fn inspector(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::right("step_inspector")
-            .exact_width(246.0)
+    pub(super) fn inspector(&mut self, root: &mut egui::Ui) {
+        egui::Panel::right("step_inspector")
+            .exact_size(246.0)
             .resizable(false)
             .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(14.0))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {

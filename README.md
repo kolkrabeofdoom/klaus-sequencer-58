@@ -9,7 +9,7 @@ Ein touchorientierter, polyphoner MIDI-Stepsequencer für Windows – gebaut in 
 > — Klaus, vermutlich während einer völlig sachlichen Budgetbesprechung
 
 [![Version](https://img.shields.io/badge/version-1.1.0-orange)](https://github.com/kolkrabeofdoom/klaus-sequencer-58/releases)
-[![Rust](https://img.shields.io/badge/Rust-1.89%2B-cyan)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/Rust-1.95%2B-cyan)](https://www.rust-lang.org/)
 [![Plattform](https://img.shields.io/badge/platform-Windows-57d2d2)](#systemanforderungen)
 [![Lizenz](https://img.shields.io/badge/license-AGPL--3.0--or--later-9d69e3)](#lizenz)
 [![Status](https://img.shields.io/badge/status-1.0-acidgreen)](#projektstatus)
@@ -697,7 +697,7 @@ Die Engine kennt weder Windows-Fenster noch Plug-in-APIs. Diese Trennung soll sp
 ### Systemanforderungen
 
 - Windows 10 oder Windows 11, alternativ Linux (x86_64) mit X11 oder XWayland, siehe [Unter Linux bauen](#unter-linux-bauen)
-- Rust 1.89 oder neuer
+- Rust 1.95 oder neuer
 - Cargo
 - ein MIDI-Interface oder virtueller MIDI-Port für externe Klangerzeugung
 
@@ -740,18 +740,18 @@ Die Tests decken unter anderem Kettenvalidierung, Skip-Zyklen, Laufrichtungen, r
 
 K.L.A.U.S. lässt sich unter Linux bauen und starten, und die Tests laufen dort vollständig durch. Ausprobiert ist das bisher unter Arch Linux. Offiziell unterstützt wird Linux noch nicht: Es gibt keine Release-Builds und keinen Installer. Die CI testet und baut aber auch unter Linux (Ubuntu 22.04) und hängt an jeden Lauf das Archiv `KLAUS-Sequencer-58-Linux-x64.tar.gz` mit Binary, Symbol und Beispielprojekten. Für das Binary braucht das System nur `libasound2` bzw. `alsa-lib`, die übliche Desktop-Installationen ohnehin mitbringen.
 
-Für den MIDI-Zugriff über ALSA braucht der Build die ALSA-Header und `pkg-config`:
+Für den MIDI-Zugriff über ALSA braucht der Build die ALSA-Header und `pkg-config`, für die Dateidialoge seit egui 0.37 außerdem die Wayland-Header:
 
 ```bash
 # Debian, Ubuntu
-sudo apt install build-essential pkg-config libasound2-dev
+sudo apt install build-essential pkg-config libasound2-dev libwayland-dev
 # Fedora
-sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel
+sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel wayland-devel
 # Arch
-sudo pacman -S --needed base-devel pkgconf alsa-lib
+sudo pacman -S --needed base-devel pkgconf alsa-lib wayland
 ```
 
-Rust 1.89 oder neuer kommt am einfachsten über [rustup](https://rustup.rs). Danach baut `cargo build --release` wie unter Windows, die ausführbare Datei liegt unter `target/release/klaus-sequencer-58`. Gestartet wird sie so:
+Rust 1.95 oder neuer kommt am einfachsten über [rustup](https://rustup.rs). Danach baut `cargo build --release` wie unter Windows, die ausführbare Datei liegt unter `target/release/klaus-sequencer-58`. Gestartet wird sie so:
 
 ```bash
 env -u WAYLAND_DISPLAY LOCALAPPDATA="$HOME/.local/share" ./target/release/klaus-sequencer-58
