@@ -21,11 +21,11 @@ Das Plug-in erzeugt **nur Noten und Controller**, kein Audio. In der CLAP-Sprach
 
 | Format | DAWs (Windows) | Rolle für K.L.A.U.S. |
 |---|---|---|
-| **CLAP** | Bitwig, Reaper, FL Studio, Studio One | **zuerst**: offenes Format, MIT-Lizenz, saubere Noten-Ports und Transportinfo |
-| **VST3** | zusätzlich Ableton Live, Cubase und die meisten anderen | **danach**: nötig für Ableton und Cubase, die kein CLAP laden |
-| AU, AAX, LV2 | Logic, Pro Tools, Linux-Hosts | vorerst nicht |
+| **CLAP** | Bitwig, Reaper, FL Studio, Studio One, Zrythm | **das Format von Klaus**: offener Standard ohne Besitzer, MIT-Lizenz, saubere Noten-Ports und Transportinfo |
+| VST3 | zusätzlich Ableton Live, Cubase und die meisten anderen | **nicht geplant** (Entscheidung nach v2.0, siehe unten); notfalls über den clap-wrapper |
+| AU, AAX, LV2 | Logic, Pro Tools, Linux-Hosts | nicht geplant |
 
-Die großen Lücken bei CLAP sind Ableton Live und Cubase. Wer dort arbeitet, braucht VST3. Seit VST 3.8 (Oktober 2025) steht das SDK unter der MIT-Lizenz, die frühere Wahl zwischen GPLv3 und Steinberg-Vertrag entfällt. Für ein AGPL-Projekt ist VST3 damit kein lizenzrechtliches Problem mehr.
+Die großen Lücken bei CLAP sind Ableton Live und Cubase. Seit VST 3.8 (Oktober 2025) steht das VST3-SDK zwar unter der MIT-Lizenz, lizenzrechtlich wäre es also kein Problem mehr. Trotzdem bleibt Klaus bei CLAP: Es ist ein offener Standard, den keine einzelne Firma verwaltet, es deckt alle DAWs ab, mit denen wir arbeiten, und ein einziges Format hält Tests, Installer und Fehlersuche schlank (KISS). Wer Ableton oder Cubase nutzt, schickt MIDI aus der Standalone-App über einen virtuellen Port in die DAW. Sollte das einmal nicht reichen, verpackt der [clap-wrapper](https://github.com/free-audio/clap-wrapper) der CLAP-Leute das fertige CLAP-Plug-in als VST3, ohne eigenen VST3-Code.
 
 ## Framework: womit bauen?
 
@@ -41,7 +41,7 @@ Das ursprüngliche NIH-plug wird nicht mehr gepflegt. Die Community führt es al
 **Zwei Haken bei nice-plug, die vorher geklärt sein müssen:**
 
 1. **egui-Version:** nice-plug-egui 0.6 nutzt egui **0.37**, K.L.A.U.S. läuft auf egui/eframe **0.32**. Plug-in und Standalone sollen dieselbe Oberfläche teilen, also muss die ganze App vorher auf egui 0.37 umziehen. Das sind fünf Versionssprünge mit API-Änderungen, ein eigener Arbeitsschritt mit eigenem PR.
-2. **VST3-Bindings:** Die VST3-Bindings von nice-plug stehen unter GPLv3. Das ist mit der AGPL vereinbar, beide Lizenzen erlauben ausdrücklich die Kombination. Es muss nur in der Lizenzdoku stehen.
+2. **VST3-Bindings:** Die VST3-Bindings von nice-plug stehen unter GPLv3. Das ist mit der AGPL vereinbar, beide Lizenzen erlauben ausdrücklich die Kombination. Es muss nur in der Lizenzdoku stehen. *Erledigt:* Klaus baut nice-plug ohne das Feature `vst3`, die Bindings sind gar nicht eingebunden.
 
 ## Architektur
 
@@ -58,7 +58,7 @@ klaus-ui       die egui-Oberfläche, gegen ein schmales
                „Host“-Interface statt direkt gegen MIDI-Ports
 klaus-app      Standalone: eframe-Fenster, midir, eigener Sequencer-Thread,
                Installer – also das heutige Programm
-klaus-plugin   cdylib für CLAP (später VST3), nice-plug, nice-plug-egui
+klaus-plugin   cdylib für CLAP, nice-plug, nice-plug-egui
 ```
 
 `klaus-ui` spricht über ein kleines Interface mit seiner Umgebung: Ports auflisten, Transport starten oder stoppen, Panic senden, Datei-Dialoge. Die Standalone-App erfüllt es mit midir und dem eigenen Takt. Im Plug-in sind Ports und eigener Transport ausgeblendet, denn der Host spielt.
@@ -133,8 +133,6 @@ Der bestehende Installer bekommt ein Häkchen **„CLAP-Plug-in installieren“*
 
 Zwei Stolpersteine sind bekannt: FL Studio und Zrythm 1.x unter Windows durchsuchen laut Forum bzw. Scan-Protokoll nur den systemweiten Ordner `C:\Program Files\Common Files\CLAP`. Weil Zrythm unsere Test-DAW ist, bekommt der Installer deshalb für das Plug-in eine zweite Möglichkeit: **„Plug-in für alle Benutzer installieren“**. Nur dafür fragt Windows nach Adminrechten, das Programm selbst bleibt eine Installation pro Benutzer. Ob sich in Zrythm zusätzliche Suchpfade eintragen lassen, prüfe ich im Prototyp; dann ginge es auch ohne Admin.
 
-Für VST3 gilt dasselbe mit `%LOCALAPPDATA%\Programs\Common\VST3`, auch hier mit der FL-Studio-Ausnahme.
-
 Die Dateien bleiben unsigniert und bekommen wie Installer und EXE eine Prüfsumme und eine Build-Attestation.
 
 ## Testen ohne DAW-Zoo
@@ -154,8 +152,8 @@ Die Dateien bleiben unsigniert und bekommen wie Installer und EXE eine Prüfsumm
 | **v1.2** ✅ (kein eigenes Release) | Klaus räumt auf | egui/eframe 0.32 → 0.37; Workspace mit `klaus-core`, `klaus-ui`, `klaus-app`; Host-Interface für die UI | Standalone-App läuft unverändert, alle Tests grün, CI baut den Workspace |
 | **v2.0-Prototyp** ✅ | Klaus hört zu | minimales CLAP-Plug-in: Engine im Host-Takt, ein Noten-Ausgang, noch ohne Oberfläche, mit Test-Host und clap-validator in der CI | eine Demo-Szene spielt in Zrythm sample-genau mit, auch über Loop und Sprünge; Gegenprobe in Reaper |
 | **v2.0** ✅ | Klaus zieht ins Studio | vollständiges CLAP-Plug-in: Oberfläche, Zustand im DAW-Projekt, Arpeggiator aus Noten-Eingang, Host-Parameter, „Frei laufen“, Installer-Option; erscheint zusammen mit dem Umbau aus v1.2 | ein K.L.A.U.S.-Projekt aus der Standalone-App läuft im Plug-in genauso; DAW-Projekt speichern und laden klappt |
-| **v2.1** | Klaus lernt Steinberg | VST3 für Ableton Live und Cubase | dieselben Tests mit VST3, Praxistest in Ableton |
-| später | | mehrere Noten-Ausgänge; Linux (LV2/CLAP) und macOS | |
+| ~~v2.1~~ | ~~Klaus lernt Steinberg~~ | gestrichen: Klaus bleibt bei CLAP | |
+| später | | mehrere Noten-Ausgänge; CLAP unter Linux und macOS; VST3 nur über den clap-wrapper, falls jemand es braucht | |
 
 v1.2 ist ein Umbau ohne sichtbare neue Funktion und erscheint deshalb nicht als eigenes Release, sondern zusammen mit v2.0. Er lohnt sich trotzdem, auch ohne Plug-in: Die neue egui-Version bringt Verbesserungen bei Touch und Text, und der getrennte Kern macht Tests schneller und den Code übersichtlicher.
 
@@ -168,15 +166,14 @@ v1.2 ist ein Umbau ohne sichtbare neue Funktion und erscheint deshalb nicht als 
 | DAWs leiten Plug-in-Noten unterschiedlich gut weiter | hoch bei FL Studio, gering bei Bitwig und Reaper | CLAP zuerst für Bitwig und Reaper; FL und Studio One dokumentiert prüfen |
 | Echtzeit-Fehler (Knackser, hängende Noten) | mittel | lock-freie Übergabe, keine Allokation im Audio-Thread, Test-Host mit Sprüngen und Stopps |
 | nice-plug ist jung als Community-Projekt | gering bis mittel | clack als Plan B für CLAP; der Kern bleibt framework-unabhängig |
-| Ableton-Nutzer warten bis v2.1 | sicher | offen kommunizieren; bis dahin bleibt die Standalone-App mit virtuellem MIDI-Port der Weg |
+| Ableton- und Cubase-Nutzer bekommen kein Plug-in | sicher | offen kommunizieren; die Standalone-App mit virtuellem MIDI-Port ist ihr Weg; notfalls clap-wrapper |
 
 ## Lizenzen
 
 - K.L.A.U.S.: AGPL-3.0-or-later
 - CLAP: MIT
-- VST3 SDK: MIT seit 3.8
-- nice-plug: ISC
-- die VST3-Bindings von nice-plug: GPLv3
+- nice-plug und nice-plug-egui: ISC (ohne die VST3-Bindings, die nicht eingebunden sind)
+- clack-host (nur für Tests): MIT/Apache-2.0
 
 Alles ist mit der AGPL vereinbar. Die Lizenzübersicht im README bekommt dafür einen Absatz.
 
@@ -184,7 +181,8 @@ Ein Hinweis am Rand: Die Rust-Audio-Community, die nice-plug pflegt, hat Regeln 
 
 ## Entschieden
 
-- **Test-DAWs:** Zrythm (freie Version) und Reaper. Beide laden CLAP, also bleibt es bei CLAP zuerst. VST3 hat keine Eile.
+- **Test-DAWs:** Zrythm (freie Version) und Reaper. Beide laden CLAP.
+- **Nur CLAP (entschieden nach dem Release 2.0):** Kein eigenes VST3, v2.1 ist gestrichen. CLAP ist der offene Standard ohne Besitzer und deckt unsere DAWs ab. Für Ableton und Cubase bleibt die Standalone-App; als Notausgang gibt es den clap-wrapper.
 - **Ein Noten-Ausgang:** Jede Kette behält ihren MIDI-Kanal. Getrennte Ausgänge je Kette kommen später, falls sie fehlen.
 - **„Frei laufen“ kommt gleich in v2.0:** Steht die DAW, spielt Klaus auf Wunsch mit eigenem Takt weiter, im zuletzt gemeldeten Host-Tempo oder im Projekttempo. Startet die DAW wieder, übernimmt sie den Takt.
 - **v1.2 ist kein eigenes Release:** Der Umbau erscheint zusammen mit v2.0. Bis dahin bleibt v1.1 die aktuelle Version.

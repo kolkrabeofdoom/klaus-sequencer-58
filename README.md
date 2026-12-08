@@ -194,7 +194,7 @@ Die Oberfläche bleibt unabhängig vom Windows-Hell-/Dunkelmodus im eigenen Dark
 ### Bewusst noch nicht fertig
 
 - Import über mehr Takte, als die Reihen einer Kette fassen (bisher gilt: ein Fenster ab Starttakt)
-- VST3-, CLAP- und LV2-Adapter
+- VST3, AU und LV2: Klaus bleibt bei CLAP (siehe [Als Plug-in in der DAW](#als-plug-in-in-der-daw))
 - weitere Trigger-Bedingungen wie FILL, 1ST oder PRE; bisher gibt es A:B-Zyklen
 - **Dateidialoge halten die Planung an:** Solange ein Öffnen-, Speichern- oder Exportdialog offen ist, plant der Sequencer nichts. Danach läuft die Zeit nahtlos weiter; Noten, die währenddessen fällig gewesen wären, werden verworfen statt nachgeholt.
 
@@ -246,7 +246,7 @@ Das Plug-in ist ein CLAP-Plug-in mit der gewohnten K.L.A.U.S.-Oberfläche im Plu
 
 Jede Kette spielt auf ihrem MIDI-Kanal. Für mehrere Instrumente leitet man die Kanäle in der DAW auf verschiedene Spuren, in Reaper etwa über MIDI-Sends mit Kanalfilter. Die Reglernamen sind deutsch, auch in einer englischen DAW.
 
-VST3 für Ableton Live und Cubase ist für v2.1 geplant.
+**Warum nur CLAP?** CLAP ist ein offener Standard, den keine einzelne Firma besitzt, und es läuft in Reaper, Bitwig, FL Studio, Studio One und Zrythm. Ein eigenes VST3 ist bewusst nicht geplant: ein Format heißt eine Testmatrix und ein Satz Eigenheiten. Wer mit Ableton Live oder Cubase arbeitet, die kein CLAP laden, nutzt die Standalone-App und schickt ihr MIDI über einen virtuellen MIDI-Port in die DAW. Sollte sich das als zu umständlich erweisen, gibt es einen Notausgang ohne neuen Code: Der [clap-wrapper](https://github.com/free-audio/clap-wrapper) der CLAP-Leute verpackt ein fertiges CLAP-Plug-in als VST3.
 
 ## Das Instrument
 
@@ -644,9 +644,8 @@ Die verbindlichen visuellen Referenzen sind [`assets/klaussequencer58-character-
 | **v1.1** ✅ | Klaus bekommt Fingerspitzengefühl | Kompaktes Layout und UI-Größe, getestet bei 125, 150 und 200 %; Touch-Gesten: langes Drücken, Steps malen, Pinch-Zoom, Doppeltipp |
 | **v1.2** ✅ | Klaus räumt auf | egui 0.37, Workspace mit `klaus-core`, `klaus-ui` und der Standalone-App; Vorbereitung fürs Plug-in ohne sichtbare neue Funktion, erscheint zusammen mit v2.0 |
 | **v2.0** ✅ | Klaus zieht ins Studio | CLAP-Plug-in im Host-Takt mit Oberfläche, Zustand im DAW-Projekt, Arpeggiator aus dem Noten-Eingang, Host-Parametern und „Frei laufen“; Installer-Option; getestet in Zrythm und Reaper |
-| **v2.1** | Klaus lernt Steinberg | VST3 für Ableton Live und Cubase |
 
-Wie das Plug-in gebaut werden soll, beschreibt das [Plug-in-Konzept](docs/konzept-plugin.md): Formate, Framework-Wahl, Timing im Host-Takt, Echtzeit-Regeln, Installation, Tests und Risiken.
+Wie das Plug-in gebaut ist, beschreibt das [Plug-in-Konzept](docs/konzept-plugin.md): Format, Framework-Wahl, Timing im Host-Takt, Echtzeit-Regeln, Installation, Tests und Risiken.
 
 Die Reihenfolge ist bewusst gewählt: Ein Live-Instrument braucht zuerst verlässliches Timing, danach neue Funktionen.
 
@@ -671,7 +670,7 @@ Die Reihenfolge ist bewusst gewählt: Ein Live-Instrument braucht zuerst verläs
 | Composer/Songmodus | Zeitleiste mit Zoom, Marker, Start ab Marker, CC-Automation ✅ | Kurvenformen (exponentiell, Stufen) | Abschnitte als Einheit verschieben |
 | MIDI-Export/-Import | Type 1 je Kette oder Reihe, Type 0, Import als Szene ✅ | Import langer Dateien über mehrere Szenen | Export einzelner Abschnitte |
 | Projektdateien/Undo | Projektbrowser, Dateizuordnung `.klaus58`, Beispielprojekte ✅ | Vorschaubild auf den Projektkarten | Versionierung |
-| Plug-ins | Engine, Transport und Timing ohne UI-Abhängigkeit; [Konzept](docs/konzept-plugin.md) | Workspace-Umbau (v1.2), CLAP-Prototyp | CLAP (v2.0), VST3 (v2.1), später LV2 |
+| Plug-ins | CLAP-Plug-in mit Oberfläche, Zustand im DAW-Projekt, Arp und Automation ✅ ([Konzept](docs/konzept-plugin.md)) | mehrere Noten-Ausgänge, falls sie fehlen | Linux und macOS; VST3 nur über den clap-wrapper, falls jemand es braucht |
 | Touch | kompaktes Layout, UI-Größe, Gesten ✅ | Praxistest auf echten Touchgeräten | optimierte Tablet-Layouts |
 
 Die Roadmap ist eine Richtung, kein Dogma. Musikalisch sinnvolle Rückmeldungen dürfen sie verändern. Software ist schließlich ein sozialer Prozess – nur mit mehr Semikolons.
@@ -737,7 +736,7 @@ Seit v1.2 ist K.L.A.U.S. ein Cargo-Workspace aus drei Crates: Kern, Oberfläche 
 
 Reine MIDI-Bytes (Note-On/Off, Controller, Programmwechsel, Panic, Verbindungsstatus) liegen in `klaus-core/src/midi_message.rs`, damit Oberfläche, App und Plug-in dieselben Helfer nutzen. Die App reicht alle Module unter ihren gewohnten Namen weiter (`klaus_sequencer_58::model`, `klaus_sequencer_58::app` usw.). Das Plug-in wird später eine zweite Umsetzung der Host-Schnittstelle; siehe [Plug-in-Konzept](docs/konzept-plugin.md).
 
-**`crates/klaus-plugin`**: CLAP-Plug-in, Prototyp (Abhängigkeiten: `klaus-core`, nice-plug ohne Editor und VST3)
+**`crates/klaus-plugin`**: CLAP-Plug-in (Abhängigkeiten: `klaus-core`, `klaus-ui` ohne eframe, nice-plug mit Editor und ohne VST3, nice-plug-egui)
 
 | Modul | Verantwortung |
 |---|---|
@@ -761,7 +760,7 @@ Im Follower-Modus gehen eingehende Clock-, Start-, Continue- und Stop-Bytes vom 
 
 Projekt und Transport liegen in einem gemeinsamen Zustand. Die Oberfläche leiht ihn sich für jeden Frame aus und gibt ihn danach zurück. Änderungen an Steps, Mute oder Szenen wirken deshalb mit höchstens 25 ms Verzögerung, also weniger als ein Sechzehntel bei 150 BPM.
 
-Die Engine kennt weder Windows-Fenster noch Plug-in-APIs. Diese Trennung soll spätere VST3-, CLAP- und LV2-Adapter ermöglichen, ohne das musikalische Herz mehrfach zu implementieren.
+Die Engine kennt weder Windows-Fenster noch Plug-in-APIs. Deshalb nutzen Standalone-App und CLAP-Plug-in dasselbe musikalische Herz, und weitere Formate wären ein Adapter, kein Umbau.
 
 ## Selbst bauen
 

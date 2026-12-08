@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Fahrplan: Klaus bleibt bei CLAP. Das geplante VST3 (v2.1) ist gestrichen; für Ableton Live und Cubase bleibt die Standalone-App mit virtuellem MIDI-Port, notfalls der clap-wrapper. README und Plug-in-Konzept erklären die Entscheidung
+
 ## 2.0.0 – Klaus zieht ins Studio (Dezember 2026)
 
 K.L.A.U.S. läuft jetzt auch als CLAP-Plug-in in der DAW, mit derselben Oberfläche, im Takt der DAW und mit seinem Projekt im DAW-Projekt. Die Standalone-App bleibt, wie sie war; der Umbau v1.2 erscheint mit diesem Release. Die Etappen im Einzelnen:
