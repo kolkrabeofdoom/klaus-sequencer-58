@@ -74,7 +74,7 @@ Pro Block läuft dann Folgendes ab:
 3. Note-Offs, Ratchets und Gates, die über das Blockende hinausreichen, warten in einer vorab reservierten Warteschlange auf ihren Block.
 4. **Sprünge** erkennt das Plug-in an einer Positionsabweichung von mehr als einem Puls. Das sind Loops, Spulen und Klicks ins Lineal. Dann kommt All Notes Off, und Klaus springt mit dem vorhandenen `start_song_playback_at(pulse)` an die neue Stelle, inklusive Clip, Take-Ereignissen und Automationsstartwerten.
 5. **Tempo** kommt vom Host. Die BPM-Anzeige in K.L.A.U.S. zeigt im Plug-in nur an, statt einzustellen.
-6. **Host stoppt:** Alle hängenden Noten gehen aus. Eine Option „Frei laufen“ (Klaus spielt mit eigenem Takt weiter, auch wenn die DAW steht) ist für später vorgemerkt. Für Jams ist das praktisch, für den Anfang aber unnötig.
+6. **Host stoppt:** Ohne „Frei laufen“ gehen alle hängenden Noten aus, und Klaus wartet. Mit **„Frei laufen“** (kommt gleich in v2.0) spielt er mit eigenem Takt weiter: Das Plug-in zählt dann selbst Samples statt der Host-Position, im zuletzt gemeldeten Host-Tempo oder im Projekttempo. Startet die DAW wieder, übernimmt sie, und Klaus springt auf ihre Position. Praktisch für Jams und zum Ausprobieren von Szenen, ohne den DAW-Transport anzufassen.
 
 Der Arpeggiator bekommt seine gehaltenen Noten künftig aus den **Noten-Eingängen des Plug-ins**, also von der DAW-Spur: Keyboard, Clip oder ein anderes Plug-in. Heute kommen sie vom MIDI-Eingang.
 
@@ -143,13 +143,13 @@ Die Dateien bleiben unsigniert und bekommen wie Installer und EXE eine Prüfsumm
 
 | Version | Name | Inhalt | fertig, wenn … |
 |---|---|---|---|
-| **v1.2** | Klaus räumt auf | egui/eframe 0.32 → 0.37; Workspace mit `klaus-core`, `klaus-ui`, `klaus-app`; Host-Interface für die UI | Standalone-App läuft unverändert, alle Tests grün, CI baut den Workspace |
+| **v1.2** (kein eigenes Release) | Klaus räumt auf | egui/eframe 0.32 → 0.37; Workspace mit `klaus-core`, `klaus-ui`, `klaus-app`; Host-Interface für die UI | Standalone-App läuft unverändert, alle Tests grün, CI baut den Workspace |
 | **v2.0-Prototyp** | Klaus hört zu | minimales CLAP-Plug-in: Engine im Host-Takt, ein Noten-Ausgang, noch ohne Oberfläche, mit Test-Host und clap-validator in der CI | eine Demo-Szene spielt in Zrythm sample-genau mit, auch über Loop und Sprünge; Gegenprobe in Reaper |
-| **v2.0** | Klaus zieht ins Studio | vollständiges CLAP-Plug-in: Oberfläche, Zustand im DAW-Projekt, Arpeggiator aus Noten-Eingang, Host-Parameter, Installer-Option | ein K.L.A.U.S.-Projekt aus der Standalone-App läuft im Plug-in genauso; DAW-Projekt speichern und laden klappt |
+| **v2.0** | Klaus zieht ins Studio | vollständiges CLAP-Plug-in: Oberfläche, Zustand im DAW-Projekt, Arpeggiator aus Noten-Eingang, Host-Parameter, „Frei laufen“, Installer-Option; erscheint zusammen mit dem Umbau aus v1.2 | ein K.L.A.U.S.-Projekt aus der Standalone-App läuft im Plug-in genauso; DAW-Projekt speichern und laden klappt |
 | **v2.1** | Klaus lernt Steinberg | VST3 für Ableton Live und Cubase | dieselben Tests mit VST3, Praxistest in Ableton |
-| später | | mehrere Noten-Ausgänge; „Frei laufen“; Linux (LV2/CLAP) und macOS | |
+| später | | mehrere Noten-Ausgänge; Linux (LV2/CLAP) und macOS | |
 
-v1.2 ist ein Umbau ohne sichtbare neue Funktion. Er lohnt sich trotzdem, auch ohne Plug-in: Die neue egui-Version bringt Verbesserungen bei Touch und Text, und der getrennte Kern macht Tests schneller und den Code übersichtlicher.
+v1.2 ist ein Umbau ohne sichtbare neue Funktion und erscheint deshalb nicht als eigenes Release, sondern zusammen mit v2.0. Er lohnt sich trotzdem, auch ohne Plug-in: Die neue egui-Version bringt Verbesserungen bei Touch und Text, und der getrennte Kern macht Tests schneller und den Code übersichtlicher.
 
 ## Risiken
 
@@ -176,11 +176,7 @@ Ein Hinweis am Rand: Die Rust-Audio-Community, die nice-plug pflegt, hat Regeln 
 
 ## Entschieden
 
-- **Test-DAW ist Zrythm** (freie Version), Reaper dient als Gegenprobe. Zrythm lädt CLAP, also bleibt es bei CLAP zuerst. VST3 hat keine Eile.
-
-## Offene Fragen
-
-1. ~~In welchen DAWs soll Klaus zuerst laufen?~~ Zrythm, siehe oben.
-2. **Ein Noten-Ausgang mit Kanälen** als Start, oder ist ein eigener Ausgang je Kette von Anfang an wichtig?
-3. **„Frei laufen“** (Klaus spielt weiter, wenn die DAW steht): gleich in v2.0 oder später?
-4. Soll v1.2 (der Umbau) **als eigenes Release** erscheinen oder erst zusammen mit v2.0?
+- **Test-DAWs:** Zrythm (freie Version) und Reaper. Beide laden CLAP, also bleibt es bei CLAP zuerst. VST3 hat keine Eile.
+- **Ein Noten-Ausgang:** Jede Kette behält ihren MIDI-Kanal. Getrennte Ausgänge je Kette kommen später, falls sie fehlen.
+- **„Frei laufen“ kommt gleich in v2.0:** Steht die DAW, spielt Klaus auf Wunsch mit eigenem Takt weiter, im zuletzt gemeldeten Host-Tempo oder im Projekttempo. Startet die DAW wieder, übernimmt sie den Takt.
+- **v1.2 ist kein eigenes Release:** Der Umbau erscheint zusammen mit v2.0. Bis dahin bleibt v1.1 die aktuelle Version.

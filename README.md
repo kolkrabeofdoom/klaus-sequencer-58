@@ -607,8 +607,8 @@ Die verbindlichen visuellen Referenzen sind [`assets/klaussequencer58-character-
 | **v0.13** ✅ | Klaus liest fremde Partituren | MIDI-Import in Patterns; Exportvarianten (Spur pro Reihe, Type 0); Generator für ganze Szenen |
 | **v1.0** ✅ | Klaus geht auf Tour | Installer; Projektbrowser |
 | **v1.1** ✅ | Klaus bekommt Fingerspitzengefühl | Kompaktes Layout und UI-Größe, getestet bei 125, 150 und 200 %; Touch-Gesten: langes Drücken, Steps malen, Pinch-Zoom, Doppeltipp |
-| **v1.2** | Klaus räumt auf | egui 0.37, Workspace mit `klaus-core`, `klaus-ui`, `klaus-app`; Vorbereitung fürs Plug-in ohne sichtbare neue Funktion |
-| **v2.0** | Klaus zieht ins Studio | CLAP-Plug-in im Host-Takt mit Oberfläche, Zustand im DAW-Projekt und Host-Parametern; vorher ein Prototyp ohne Oberfläche |
+| **v1.2** | Klaus räumt auf | egui 0.37, Workspace mit `klaus-core`, `klaus-ui`, `klaus-app`; Vorbereitung fürs Plug-in ohne sichtbare neue Funktion, erscheint zusammen mit v2.0 |
+| **v2.0** | Klaus zieht ins Studio | CLAP-Plug-in im Host-Takt mit Oberfläche, Zustand im DAW-Projekt, Host-Parametern und „Frei laufen“; getestet in Zrythm und Reaper; vorher ein Prototyp ohne Oberfläche |
 | **v2.1** | Klaus lernt Steinberg | VST3 für Ableton Live und Cubase |
 
 Wie das Plug-in gebaut werden soll, beschreibt das [Plug-in-Konzept](docs/konzept-plugin.md): Formate, Framework-Wahl, Timing im Host-Takt, Echtzeit-Regeln, Installation, Tests und Risiken.
