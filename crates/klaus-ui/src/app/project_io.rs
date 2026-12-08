@@ -4,6 +4,9 @@ use super::*;
 
 impl KlausApp {
     pub(super) fn autosave_if_needed(&mut self) {
+        if !self.autosave_enabled {
+            return;
+        }
         if self.last_autosave.elapsed() < Duration::from_secs(5) {
             return;
         }

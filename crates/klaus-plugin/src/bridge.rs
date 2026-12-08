@@ -1,0 +1,302 @@
+//! Die Brücke zwischen Plug-in-Fenster und Audio-Thread.
+//!
+//! In der Standalone-App leiht die Oberfläche dem Sequencer-Thread pro Bild
+//! das Projekt; der Thread wartet so lange, dank Vorausplanung ohne
+//! hörbare Folgen. Im Plug-in darf der Audio-Thread nie warten. Deshalb hat
+//! die Oberfläche hier ihre eigene Kopie: Ändert sie etwas, schickt sie eine
+//! fertige Kopie hinüber; der Audio-Thread holt sie mit `try_lock` ab und
+//! gibt das alte Projekt über eine Warteschlange zum Aufräumen zurück. Zurück
+//! kommen nur Lauflichter und der Wiedergabestatus.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use crossbeam_queue::ArrayQueue;
+use klaus_core::engine::PreviewEngine;
+use klaus_core::model::{LANE_COUNT, Project};
+use klaus_core::persistence::project_from_json;
+use klaus_ui::host::{ClockReport, Engine, Host, HostEvent, Port};
+
+use crate::store::ProjectStore;
+
+/// Was der Audio-Thread nach jedem Block für die Anzeige meldet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Feedback {
+    pub playing: bool,
+    pub lane_positions: [usize; LANE_COUNT],
+    pub lane_active: [bool; LANE_COUNT],
+}
+
+impl Feedback {
+    pub fn from_engine(engine: &PreviewEngine) -> Self {
+        Self {
+            playing: engine.playing,
+            lane_positions: engine.lane_positions,
+            lane_active: engine.lane_active,
+        }
+    }
+}
+
+/// Platz für kurze Nachrichten aus der Oberfläche (Vorhören, Programmwechsel).
+const LIVE_CAPACITY: usize = 256;
+
+pub struct Bridge {
+    pub store: ProjectStore,
+    edited: Mutex<Option<Project>>,
+    retired: ArrayQueue<Project>,
+    live: ArrayQueue<([u8; 3], u8)>,
+    panic: AtomicBool,
+    release: AtomicBool,
+    feedback: Mutex<Feedback>,
+}
+
+impl Bridge {
+    pub fn new(store: ProjectStore) -> Arc<Self> {
+        Arc::new(Self {
+            store,
+            edited: Mutex::new(None),
+            retired: ArrayQueue::new(4),
+            live: ArrayQueue::new(LIVE_CAPACITY),
+            panic: AtomicBool::new(false),
+            release: AtomicBool::new(false),
+            feedback: Mutex::new(Feedback::default()),
+        })
+    }
+
+    // --- Audio-Thread: nie warten, nie Speicher anfordern ---
+
+    /// Ein in der Oberfläche bearbeitetes Projekt, falls eins wartet.
+    pub fn take_edited(&self) -> Option<Project> {
+        self.edited.try_lock().ok()?.take()
+    }
+
+    /// Altes Projekt zum Aufräumen abgeben. Ist die Warteschlange voll (das
+    /// Fenster ist zu), wird es notfalls hier freigegeben.
+    pub fn retire(&self, project: Project) {
+        let _ = self.retired.push(project);
+    }
+
+    pub fn take_live(&self) -> Option<([u8; 3], u8)> {
+        self.live.pop()
+    }
+
+    pub fn take_panic(&self) -> bool {
+        self.panic.swap(false, Ordering::AcqRel)
+    }
+
+    pub fn take_release(&self) -> bool {
+        self.release.swap(false, Ordering::AcqRel)
+    }
+
+    pub fn publish(&self, feedback: Feedback) {
+        if let Ok(mut slot) = self.feedback.try_lock() {
+            *slot = feedback;
+        }
+    }
+
+    // --- Fensterthread ---
+
+    fn feedback(&self) -> Feedback {
+        *self.feedback.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn send_edited(&self, project: Project) {
+        *self.edited.lock().unwrap_or_else(PoisonError::into_inner) = Some(project);
+    }
+}
+
+/// Der Host der Oberfläche im Plug-in: keine eigenen Ports, kein eigener
+/// Takt, das Projekt kommt aus dem DAW-Projekt.
+pub struct PluginHost {
+    bridge: Arc<Bridge>,
+    /// Was zuletzt an den Audio-Thread ging; daran erkennt der Host Änderungen.
+    last_sent: Project,
+    /// Stand des DAW-Zustands, den die Oberfläche zuletzt übernommen hat.
+    seen_generation: u64,
+}
+
+impl PluginHost {
+    pub fn new(bridge: Arc<Bridge>) -> Self {
+        let seen_generation = bridge.store.generation();
+        let last_sent = project_from_json(&bridge.store.json()).unwrap_or_else(|_| Project::demo());
+        Self {
+            bridge,
+            last_sent,
+            seen_generation,
+        }
+    }
+}
+
+impl Host for PluginHost {
+    fn hosted_project(&mut self) -> Option<Project> {
+        Some(self.last_sent.clone())
+    }
+
+    fn standalone(&self) -> bool {
+        false
+    }
+
+    fn refresh_ports(&mut self, _port: Port) {}
+    fn connect(&mut self, _port: Port, _name: String) {}
+    fn disconnect(&mut self, _port: Port) {}
+
+    fn poll_event(&mut self) -> Option<HostEvent> {
+        None
+    }
+
+    fn send(&mut self, data: [u8; 3], len: u8) {
+        let _ = self.bridge.live.push((data, len));
+    }
+
+    fn panic(&mut self) {
+        self.bridge.panic.store(true, Ordering::Release);
+    }
+
+    fn release_notes(&mut self) {
+        self.bridge.release.store(true, Ordering::Release);
+    }
+
+    fn begin_frame(&mut self, engine: Engine<'_>) -> ClockReport {
+        // Hat die DAW inzwischen einen gespeicherten Zustand geladen, zeigt
+        // die Oberfläche dieses Projekt.
+        let generation = self.bridge.store.generation();
+        if generation != self.seen_generation {
+            self.seen_generation = generation;
+            if let Ok(project) = project_from_json(&self.bridge.store.json()) {
+                self.last_sent = project.clone();
+                *engine.project = project;
+            }
+        }
+        let feedback = self.bridge.feedback();
+        engine.transport.engine.playing = feedback.playing;
+        engine.transport.engine.lane_positions = feedback.lane_positions;
+        engine.transport.engine.lane_active = feedback.lane_active;
+        ClockReport::default()
+    }
+
+    fn end_frame(&mut self, engine: Engine<'_>) {
+        // Aufräumen, was der Audio-Thread abgegeben hat.
+        while self.bridge.retired.pop().is_some() {}
+        if *engine.project != self.last_sent {
+            self.last_sent = engine.project.clone();
+            self.bridge.send_edited(engine.project.clone());
+            // Damit die DAW beim Speichern den neuen Stand bekommt.
+            self.bridge
+                .store
+                .update_json(engine.project.to_json().unwrap_or_default());
+        }
+    }
+
+    fn shutdown(&mut self, _engine: Engine<'_>) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use klaus_core::arpeggiator::Arpeggiator;
+    use klaus_core::model::Project;
+    use klaus_core::transport::Transport;
+    use klaus_ui::host::{Engine, Host};
+
+    use super::{Bridge, Feedback, PluginHost};
+    use crate::store::ProjectStore;
+
+    #[test]
+    fn edits_travel_to_audio_and_into_the_saved_state() {
+        let bridge = Bridge::new(ProjectStore::with_project(&Project::demo()));
+        let mut host = PluginHost::new(bridge.clone());
+        let mut project = host.hosted_project().expect("Projekt aus der DAW");
+        let mut transport = Transport::default();
+        let mut arp = Arpeggiator::default();
+
+        host.begin_frame(Engine {
+            project: &mut project,
+            transport: &mut transport,
+            arp: &mut arp,
+        });
+        host.end_frame(Engine {
+            project: &mut project,
+            transport: &mut transport,
+            arp: &mut arp,
+        });
+        assert!(
+            bridge.take_edited().is_none(),
+            "ohne Änderung nichts senden"
+        );
+
+        project.bpm = 77.0;
+        host.end_frame(Engine {
+            project: &mut project,
+            transport: &mut transport,
+            arp: &mut arp,
+        });
+        assert_eq!(bridge.take_edited().map(|p| p.bpm), Some(77.0));
+        assert!(
+            bridge.store.json().contains("77"),
+            "Zustand für die DAW aktualisiert"
+        );
+    }
+
+    /// Die echte Oberfläche läuft mit dem Plug-in-Host: Sie zeichnet ohne
+    /// Ports und Transportknöpfe, schickt ohne Bearbeitung nichts und
+    /// schreibt beim Schließen keinen Autosave.
+    #[test]
+    fn klaus_ui_runs_inside_the_plugin_host() {
+        let bridge = Bridge::new(ProjectStore::with_project(&Project::demo()));
+        let ctx = egui::Context::default();
+        let mut app = klaus_ui::app::KlausApp::new(&ctx, Box::new(PluginHost::new(bridge.clone())));
+        for _ in 0..3 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 800.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| app.show(ui),
+            );
+            output.textures_delta.clear();
+        }
+        assert!(
+            bridge.take_edited().is_none(),
+            "Zeichnen allein ändert nichts"
+        );
+        drop(app);
+    }
+
+    #[test]
+    fn daw_state_load_reaches_the_open_window_and_feedback_shows() {
+        let bridge = Bridge::new(ProjectStore::with_project(&Project::demo()));
+        let mut host = PluginHost::new(bridge.clone());
+        let mut project = host.hosted_project().unwrap();
+        let mut transport = Transport::default();
+        let mut arp = Arpeggiator::default();
+
+        let mut loaded = Project::demo();
+        loaded.bpm = 133.0;
+        nice_plug::params::persist::PersistentField::set(&bridge.store, loaded.to_json().unwrap());
+        let mut feedback = Feedback {
+            playing: true,
+            ..Feedback::default()
+        };
+        feedback.lane_positions[2] = 7;
+        feedback.lane_active[2] = true;
+        bridge.publish(feedback);
+
+        host.begin_frame(Engine {
+            project: &mut project,
+            transport: &mut transport,
+            arp: &mut arp,
+        });
+        assert_eq!(project.bpm, 133.0);
+        assert!(transport.engine.playing);
+        assert_eq!(transport.engine.lane_positions[2], 7);
+        // Das geladene Projekt gilt nicht als Bearbeitung der Oberfläche.
+        host.end_frame(Engine {
+            project: &mut project,
+            transport: &mut transport,
+            arp: &mut arp,
+        });
+        assert!(bridge.take_edited().is_none());
+    }
+}

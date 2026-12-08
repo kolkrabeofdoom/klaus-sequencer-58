@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Align, Color32, Layout, RichText, Sense, Stroke, TextureHandle};
+use egui::{self, Align, Color32, Layout, RichText, Sense, Stroke, TextureHandle};
 
 use crate::arpeggiator::{Arpeggiator, build_arp_sequence};
 use crate::engine::next_timed_index;
@@ -130,6 +130,10 @@ pub struct KlausApp {
     selected_output: Option<String>,
     midi_status: MidiStatus,
     autosave_path: PathBuf,
+    /// Nur die Standalone-App speichert selbst; im Plug-in macht das die DAW.
+    autosave_enabled: bool,
+    /// Eigene MIDI-Ports, Clock und Transport? Im Plug-in übernimmt das die DAW.
+    standalone: bool,
     last_autosave: Instant,
     last_saved_json: String,
     /// Stand beim letzten Speichern oder Öffnen einer Projektdatei; Grundlage
@@ -223,8 +227,10 @@ pub struct KlausApp {
 }
 
 impl KlausApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, host: Box<dyn Host>) -> Self {
-        theme::install(&cc.egui_ctx);
+    /// `ctx` ist der egui-Kontext des Fensters: in der App von eframe, im
+    /// Plug-in von nice-plug-egui.
+    pub fn new(ctx: &egui::Context, mut host: Box<dyn Host>) -> Self {
+        theme::install(ctx);
         let image = image::load_from_memory(include_bytes!(
             "../../../../assets/klaussequencer58-info-splash.png"
         ))
@@ -232,17 +238,23 @@ impl KlausApp {
         .to_rgba8();
         let size = [image.width() as usize, image.height() as usize];
         let color_image = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-        let splash_texture = cc.egui_ctx.load_texture(
+        let splash_texture = ctx.load_texture(
             "klaussequencer58-info-splash",
             color_image,
             egui::TextureOptions::LINEAR,
         );
 
         let settings = load_settings(&default_settings_path());
-        cc.egui_ctx
-            .set_zoom_factor(settings.ui_zoom.clamp(UI_ZOOM_MIN, UI_ZOOM_MAX));
+        ctx.set_zoom_factor(settings.ui_zoom.clamp(UI_ZOOM_MIN, UI_ZOOM_MAX));
         let autosave_path = default_autosave_path();
-        let (mut project, mut save_status) = if autosave_path.exists() {
+        // Bringt der Host ein Projekt mit (Plug-in: aus dem DAW-Projekt),
+        // gibt es keinen Autosave: Dann speichert die DAW.
+        let hosted = host.hosted_project();
+        let standalone = host.standalone();
+        let autosave_enabled = hosted.is_none();
+        let (mut project, mut save_status) = if let Some(project) = hosted {
+            (project, "PROJEKT AUS DER DAW".to_owned())
+        } else if autosave_path.exists() {
             match load_project(&autosave_path) {
                 Ok(project) => (project, "AUTOSAVE WIEDERHERGESTELLT".to_owned()),
                 Err(error) => (Project::demo(), format!("AUTOSAVE-FEHLER · {error}")),
@@ -389,6 +401,8 @@ impl KlausApp {
             selected_output,
             midi_status: MidiStatus::Disconnected,
             autosave_path,
+            autosave_enabled,
+            standalone,
             last_autosave: Instant::now(),
             file_saved_json: last_saved_json.clone(),
             last_saved_json,
@@ -466,8 +480,16 @@ impl KlausApp {
     }
 }
 
+#[cfg(feature = "eframe")]
 impl eframe::App for KlausApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+impl KlausApp {
+    /// Zeichnet ein Bild der Oberfläche; Fenster und Plug-in rufen das pro Bild auf.
+    pub fn show(&mut self, ui: &mut egui::Ui) {
         // Projekt und Transport für die Dauer dieses Frames vom Sequencer-Thread
         // ausleihen. Der Thread wartet so lange; dank Vorausplanung ist das nicht
         // hörbar, solange ein Frame kürzer ist als die Vorausplanung.
@@ -576,7 +598,7 @@ impl KlausApp {
 
         self.top_bar(root);
         self.project_bar(root);
-        if !is_compact(ctx) || self.midi_bar_open {
+        if self.standalone && (!is_compact(ctx) || self.midi_bar_open) {
             self.midi_bar(root);
         }
         self.scenes_bar(root);
@@ -598,6 +620,9 @@ impl KlausApp {
 impl Drop for KlausApp {
     fn drop(&mut self) {
         self.shutdown_sequencer();
+        if !self.autosave_enabled {
+            return;
+        }
         self.project.sync_all_active_patterns();
         self.project.sync_active_performance_take();
         let _ = save_project_atomic(&self.project, &self.autosave_path);
@@ -611,17 +636,17 @@ mod tests {
     trait RunTest {
         fn run_test(
             &self,
-            input: eframe::egui::RawInput,
-            run_ui: impl FnMut(&mut eframe::egui::Ui),
-        ) -> eframe::egui::FullOutput;
+            input: egui::RawInput,
+            run_ui: impl FnMut(&mut egui::Ui),
+        ) -> egui::FullOutput;
     }
 
-    impl RunTest for eframe::egui::Context {
+    impl RunTest for egui::Context {
         fn run_test(
             &self,
-            input: eframe::egui::RawInput,
-            run_ui: impl FnMut(&mut eframe::egui::Ui),
-        ) -> eframe::egui::FullOutput {
+            input: egui::RawInput,
+            run_ui: impl FnMut(&mut egui::Ui),
+        ) -> egui::FullOutput {
             let mut output = self.run_ui(input, run_ui);
             output.textures_delta.clear();
             output
@@ -643,20 +668,19 @@ mod tests {
 
     #[test]
     fn toolbar_panels_reserve_their_touch_control_height() {
-        let ctx = eframe::egui::Context::default();
-        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
+        let ctx = egui::Context::default();
+        let mut app = super::KlausApp::new(&ctx, Box::<crate::host::SilentHost>::default());
         // Keep Drop's autosave away from the user's project.
         let autosave =
             std::env::temp_dir().join(format!("klaus-layout-test-{}.json", std::process::id()));
         app.autosave_path = autosave.clone();
         app.project = crate::model::Project::demo();
         for width in [1024.0, 1440.0, 1920.0] {
-            for system_theme in [eframe::egui::Theme::Light, eframe::egui::Theme::Dark] {
-                let input = eframe::egui::RawInput {
-                    screen_rect: Some(eframe::egui::Rect::from_min_size(
-                        eframe::egui::Pos2::ZERO,
-                        eframe::egui::vec2(width, 1120.0),
+            for system_theme in [egui::Theme::Light, egui::Theme::Dark] {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 1120.0),
                     )),
                     system_theme: Some(system_theme),
                     ..Default::default()
@@ -676,9 +700,9 @@ mod tests {
                             ("midi_bar", 102.0),
                             ("scenes_bar", 64.0),
                         ] {
-                            let rect = eframe::egui::containers::panel::PanelState::load(
+                            let rect = egui::containers::panel::PanelState::load(
                                 ctx,
-                                ui.scope_id().with_salt(eframe::egui::IdSalt::new(id)),
+                                ui.scope_id().with_salt(egui::IdSalt::new(id)),
                             )
                             .unwrap()
                             .outer_rect;
@@ -689,7 +713,7 @@ mod tests {
                         assert!(ui.available_rect_before_wrap().height() > 0.0);
                     });
                     for shape in output.shapes {
-                        if let eframe::egui::epaint::Shape::Rect(rect) = shape.shape
+                        if let egui::epaint::Shape::Rect(rect) = shape.shape
                             && rect.fill == crate::theme::PANEL_RAISED
                         {
                             assert!(
@@ -709,9 +733,8 @@ mod tests {
 
     #[test]
     fn chain_matrix_scrolls_when_the_window_is_short() {
-        let ctx = eframe::egui::Context::default();
-        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
+        let ctx = egui::Context::default();
+        let mut app = super::KlausApp::new(&ctx, Box::<crate::host::SilentHost>::default());
         // Keep Drop's autosave away from the user's project.
         let autosave = std::env::temp_dir().join(format!(
             "klaus-matrix-layout-test-{}.json",
@@ -720,12 +743,12 @@ mod tests {
         app.autosave_path = autosave.clone();
         app.project = crate::model::Project::demo();
 
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1440.0, 720.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 720.0),
             )),
-            system_theme: Some(eframe::egui::Theme::Dark),
+            system_theme: Some(egui::Theme::Dark),
             ..Default::default()
         };
         let mut matrix_size = (0.0, 0.0);
@@ -754,9 +777,8 @@ mod tests {
 
     #[test]
     fn piano_roll_honors_a_resized_height_and_exposes_more_rows() {
-        let ctx = eframe::egui::Context::default();
-        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
+        let ctx = egui::Context::default();
+        let mut app = super::KlausApp::new(&ctx, Box::<crate::host::SilentHost>::default());
         // Keep Drop's autosave away from the user's project.
         let autosave = std::env::temp_dir().join(format!(
             "klaus-piano-roll-layout-test-{}.json",
@@ -765,12 +787,12 @@ mod tests {
         app.autosave_path = autosave.clone();
         app.project = crate::model::Project::demo();
 
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1440.0, 1120.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 1120.0),
             )),
-            system_theme: Some(eframe::egui::Theme::Dark),
+            system_theme: Some(egui::Theme::Dark),
             ..Default::default()
         };
         let mut default_size = (0.0, 0.0);
@@ -792,12 +814,11 @@ mod tests {
             app.scenes_bar(ui);
             ctx.data_mut(|data| {
                 data.insert_persisted(
-                    ui.scope_id()
-                        .with_salt(eframe::egui::IdSalt::new("piano_roll")),
-                    eframe::egui::containers::panel::PanelState {
-                        outer_rect: eframe::egui::Rect::from_min_size(
-                            eframe::egui::Pos2::ZERO,
-                            eframe::egui::vec2(1440.0, requested_height),
+                    ui.scope_id().with_salt(egui::IdSalt::new("piano_roll")),
+                    egui::containers::panel::PanelState {
+                        outer_rect: egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1440.0, requested_height),
                         ),
                     },
                 );
@@ -824,9 +845,8 @@ mod tests {
 
     #[test]
     fn piano_roll_workspace_opens_with_a_large_editing_area() {
-        let ctx = eframe::egui::Context::default();
-        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
+        let ctx = egui::Context::default();
+        let mut app = super::KlausApp::new(&ctx, Box::<crate::host::SilentHost>::default());
         // Keep Drop's autosave away from the user's project.
         let autosave = std::env::temp_dir().join(format!(
             "klaus-piano-roll-workspace-test-{}.json",
@@ -836,12 +856,12 @@ mod tests {
         app.project = crate::model::Project::demo();
         app.piano_roll_window_open = true;
 
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1440.0, 1000.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 1000.0),
             )),
-            system_theme: Some(eframe::egui::Theme::Dark),
+            system_theme: Some(egui::Theme::Dark),
             ..Default::default()
         };
         let mut viewport_height = 0.0;
@@ -877,9 +897,8 @@ mod tests {
 
     #[test]
     fn scene_timeline_switches_at_bar_boundaries_and_stops_at_the_end() {
-        let ctx = eframe::egui::Context::default();
-        let cc = eframe::CreationContext::_new_kittest(ctx);
-        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
+        let ctx = egui::Context::default();
+        let mut app = super::KlausApp::new(&ctx, Box::<crate::host::SilentHost>::default());
         let autosave = std::env::temp_dir().join(format!(
             "klaus-scene-timeline-test-{}.json",
             std::process::id()
@@ -924,7 +943,6 @@ mod tests {
     /// Reihen.
     #[test]
     fn layout_fits_convertible_scales_and_the_minimum_window() {
-        use eframe::egui;
         let cases = [
             ("100 %", 1.0_f32, egui::vec2(1920.0, 1280.0), 380.0),
             ("125 %", 1.25, egui::vec2(1536.0, 1024.0), 380.0),
@@ -1016,10 +1034,9 @@ mod tests {
         }
     }
 
-    fn test_app(name: &str) -> (eframe::egui::Context, super::KlausApp, std::path::PathBuf) {
-        let ctx = eframe::egui::Context::default();
-        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
+    fn test_app(name: &str) -> (egui::Context, super::KlausApp, std::path::PathBuf) {
+        let ctx = egui::Context::default();
+        let mut app = super::KlausApp::new(&ctx, Box::<crate::host::SilentHost>::default());
         let autosave =
             std::env::temp_dir().join(format!("klaus-{name}-test-{}.json", std::process::id()));
         app.autosave_path = autosave.clone();
@@ -1051,10 +1068,10 @@ mod tests {
         app.file_saved_json = app.project.to_json().unwrap();
         app.open_project_browser();
         assert_eq!(app.folder_cards.len(), 1);
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1024.0, 768.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1024.0, 768.0),
             )),
             ..Default::default()
         };
@@ -1065,7 +1082,7 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|shape| match &shape.shape {
-                    eframe::egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                    egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
                     _ => None,
                 })
                 .collect();
@@ -1105,17 +1122,17 @@ mod tests {
 
     /// Spielt Eingaben über mehrere Bilder ab; jede Liste ist ein Bild.
     fn play(
-        ctx: &eframe::egui::Context,
+        ctx: &egui::Context,
         app: &mut super::KlausApp,
-        frames: Vec<(f64, Vec<eframe::egui::Event>)>,
-        draw: fn(&mut super::KlausApp, &mut eframe::egui::Ui),
-    ) -> Vec<eframe::egui::epaint::ClippedShape> {
+        frames: Vec<(f64, Vec<egui::Event>)>,
+        draw: fn(&mut super::KlausApp, &mut egui::Ui),
+    ) -> Vec<egui::epaint::ClippedShape> {
         let mut shapes = Vec::new();
         for (time, events) in frames {
-            let input = eframe::egui::RawInput {
-                screen_rect: Some(eframe::egui::Rect::from_min_size(
-                    eframe::egui::Pos2::ZERO,
-                    eframe::egui::vec2(1440.0, 900.0),
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1440.0, 900.0),
                 )),
                 time: Some(time),
                 events,
@@ -1126,22 +1143,22 @@ mod tests {
         shapes
     }
 
-    fn press(pos: eframe::egui::Pos2, pressed: bool) -> Vec<eframe::egui::Event> {
+    fn press(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
         vec![
-            eframe::egui::Event::PointerMoved(pos),
-            eframe::egui::Event::PointerButton {
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
                 pos,
-                button: eframe::egui::PointerButton::Primary,
+                button: egui::PointerButton::Primary,
                 pressed,
                 modifiers: Default::default(),
             },
         ]
     }
 
-    fn touch(pos: eframe::egui::Pos2, phase: eframe::egui::TouchPhase) -> eframe::egui::Event {
-        eframe::egui::Event::Touch {
-            device_id: eframe::egui::TouchDeviceId(1),
-            id: eframe::egui::TouchId(1),
+    fn touch(pos: egui::Pos2, phase: egui::TouchPhase) -> egui::Event {
+        egui::Event::Touch {
+            device_id: egui::TouchDeviceId(1),
+            id: egui::TouchId(1),
             phase,
             pos,
             force: None,
@@ -1150,14 +1167,11 @@ mod tests {
 
     /// Mittelpunkte aller gefüllten Rechtecke einer Farbe, von oben nach unten
     /// und links nach rechts.
-    fn rects_filled(
-        shapes: &[eframe::egui::epaint::ClippedShape],
-        fill: eframe::egui::Color32,
-    ) -> Vec<eframe::egui::Rect> {
-        let mut rects: Vec<eframe::egui::Rect> = shapes
+    fn rects_filled(shapes: &[egui::epaint::ClippedShape], fill: egui::Color32) -> Vec<egui::Rect> {
+        let mut rects: Vec<egui::Rect> = shapes
             .iter()
             .filter_map(|shape| match &shape.shape {
-                eframe::egui::epaint::Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
+                egui::epaint::Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
                 _ => None,
             })
             .collect();
@@ -1174,10 +1188,10 @@ mod tests {
         for lane in &mut app.project.lanes {
             lane.steps = vec![crate::model::Step::rest(); 16];
         }
-        let draw = |app: &mut super::KlausApp, ui: &mut eframe::egui::Ui| {
+        let draw = |app: &mut super::KlausApp, ui: &mut egui::Ui| {
             app.matrix(ui);
         };
-        let rest = eframe::egui::Color32::from_rgb(18, 24, 27);
+        let rest = egui::Color32::from_rgb(18, 24, 27);
         let shapes = play(&ctx, &mut app, vec![(0.0, vec![])], draw);
         let steps = rects_filled(&shapes, rest);
         assert!(steps.len() >= 32, "Steps gefunden: {}", steps.len());
@@ -1188,7 +1202,7 @@ mod tests {
         for (index, pos) in row[1..4].iter().enumerate() {
             frames.push((
                 0.15 + index as f64 * 0.05,
-                vec![eframe::egui::Event::PointerMoved(*pos)],
+                vec![egui::Event::PointerMoved(*pos)],
             ));
         }
         frames.push((0.4, press(row[3], false)));
@@ -1229,8 +1243,8 @@ mod tests {
 
         // Zurückwischen über aktive Steps schaltet sie wieder aus.
         let mut frames = vec![(2.0, press(row[2], true))];
-        frames.push((2.05, vec![eframe::egui::Event::PointerMoved(row[1])]));
-        frames.push((2.1, vec![eframe::egui::Event::PointerMoved(row[0])]));
+        frames.push((2.05, vec![egui::Event::PointerMoved(row[1])]));
+        frames.push((2.1, vec![egui::Event::PointerMoved(row[0])]));
         frames.push((2.2, press(row[0], false)));
         frames.push((2.3, vec![]));
         play(&ctx, &mut app, frames, draw);
@@ -1247,16 +1261,16 @@ mod tests {
     fn long_press_on_a_step_works_like_a_right_click() {
         let (ctx, mut app, autosave) = test_app("long-press");
         app.project.lanes[0].steps = vec![crate::model::Step::rest(); 16];
-        let draw = |app: &mut super::KlausApp, ui: &mut eframe::egui::Ui| {
+        let draw = |app: &mut super::KlausApp, ui: &mut egui::Ui| {
             app.matrix(ui);
         };
-        let rest = eframe::egui::Color32::from_rgb(18, 24, 27);
+        let rest = egui::Color32::from_rgb(18, 24, 27);
         let shapes = play(&ctx, &mut app, vec![(0.0, vec![])], draw);
         let target = rects_filled(&shapes, rest)[5].center();
         let mut down = press(target, true);
-        down.insert(0, touch(target, eframe::egui::TouchPhase::Start));
+        down.insert(0, touch(target, egui::TouchPhase::Start));
         let mut up = press(target, false);
-        up.insert(0, touch(target, eframe::egui::TouchPhase::End));
+        up.insert(0, touch(target, egui::TouchPhase::End));
         play(
             &ctx,
             &mut app,
@@ -1283,10 +1297,10 @@ mod tests {
         let (ctx, mut app, autosave) = test_app("take-gestures");
         app.performance_window_open = true;
         app.performance_zoom = Some(60.0);
-        let draw = |app: &mut super::KlausApp, ui: &mut eframe::egui::Ui| {
+        let draw = |app: &mut super::KlausApp, ui: &mut egui::Ui| {
             app.performance_window(ui.ctx());
         };
-        let lane = eframe::egui::Color32::from_rgb(13, 21, 25);
+        let lane = egui::Color32::from_rgb(13, 21, 25);
         // Fenster blenden kurz ein; danach stimmen die Farben.
         let shapes = play(
             &ctx,
@@ -1296,16 +1310,13 @@ mod tests {
         );
         let timeline = rects_filled(&shapes, lane)[0];
         // Ein freier Punkt der Spur, abseits der Ereignismarker.
-        let spot = eframe::egui::pos2(timeline.left() + 8.0, timeline.bottom() - 6.0);
+        let spot = egui::pos2(timeline.left() + 8.0, timeline.bottom() - 6.0);
         play(
             &ctx,
             &mut app,
             vec![(
                 0.7,
-                vec![
-                    eframe::egui::Event::PointerMoved(spot),
-                    eframe::egui::Event::Zoom(2.0),
-                ],
+                vec![egui::Event::PointerMoved(spot), egui::Event::Zoom(2.0)],
             )],
             draw,
         );
@@ -1339,10 +1350,10 @@ mod tests {
         app.project.song_clips[clip].bars = 64;
         app.composer_open = true;
         app.composer_zoom = 90.0;
-        let draw = |app: &mut super::KlausApp, ui: &mut eframe::egui::Ui| {
+        let draw = |app: &mut super::KlausApp, ui: &mut egui::Ui| {
             app.composer_window(ui.ctx());
         };
-        let background = eframe::egui::Color32::from_rgb(11, 17, 21);
+        let background = egui::Color32::from_rgb(11, 17, 21);
         // Fenster blenden kurz ein; danach stimmen die Farben.
         let shapes = play(
             &ctx,
@@ -1351,7 +1362,7 @@ mod tests {
             draw,
         );
         let timeline = rects_filled(&shapes, background)[0];
-        let ruler = eframe::egui::pos2(timeline.left() + 30.0, timeline.top() + 6.0);
+        let ruler = egui::pos2(timeline.left() + 30.0, timeline.top() + 6.0);
         play(
             &ctx,
             &mut app,
@@ -1375,10 +1386,7 @@ mod tests {
             &mut app,
             vec![(
                 2.0,
-                vec![
-                    eframe::egui::Event::PointerMoved(ruler),
-                    eframe::egui::Event::Zoom(1.5),
-                ],
+                vec![egui::Event::PointerMoved(ruler), egui::Event::Zoom(1.5)],
             )],
             draw,
         );
@@ -1389,7 +1397,7 @@ mod tests {
         );
 
         app.composer_open = false;
-        let draw = |app: &mut super::KlausApp, ui: &mut eframe::egui::Ui| {
+        let draw = |app: &mut super::KlausApp, ui: &mut egui::Ui| {
             app.piano_roll(ui);
         };
         play(
@@ -1400,8 +1408,8 @@ mod tests {
                 (
                     3.1,
                     vec![
-                        eframe::egui::Event::PointerMoved(eframe::egui::pos2(700.0, 860.0)),
-                        eframe::egui::Event::Zoom(1.5),
+                        egui::Event::PointerMoved(egui::pos2(700.0, 860.0)),
+                        egui::Event::Zoom(1.5),
                     ],
                 ),
             ],
@@ -1419,10 +1427,10 @@ mod tests {
     #[test]
     fn ui_size_is_clamped_and_remembered() {
         let (ctx, mut app, autosave) = test_app("ui-zoom");
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1440.0, 900.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 900.0),
             )),
             ..Default::default()
         };
@@ -1467,10 +1475,10 @@ mod tests {
     fn scene_generator_window_previews_and_creates_a_scene() {
         let (ctx, mut app, autosave) = test_app("scene-generator");
         app.scene_generator_open = true;
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1024.0, 900.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1024.0, 900.0),
             )),
             ..Default::default()
         };
@@ -1481,7 +1489,7 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|shape| match &shape.shape {
-                    eframe::egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                    egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
                     _ => None,
                 })
                 .collect();
@@ -1524,10 +1532,10 @@ mod tests {
             song,
             &app.project,
         ));
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1280.0, 900.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 900.0),
             )),
             ..Default::default()
         };
@@ -1538,7 +1546,7 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|shape| match &shape.shape {
-                    eframe::egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                    egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
                     _ => None,
                 })
                 .collect();
@@ -1623,11 +1631,11 @@ mod tests {
             app.step_selection(),
             crate::step_edit::StepRange::between(1, 3)
         );
-        let press = |events: Vec<eframe::egui::Event>| eframe::egui::RawInput {
+        let press = |events: Vec<egui::Event>| egui::RawInput {
             events,
             ..Default::default()
         };
-        let _ = ctx.run_test(press(vec![eframe::egui::Event::Copy]), |ui| {
+        let _ = ctx.run_test(press(vec![egui::Event::Copy]), |ui| {
             let ctx = &ui.ctx().clone();
             app.handle_step_shortcuts(ctx);
         });
@@ -1636,7 +1644,7 @@ mod tests {
         // An Step 11 einfügen; egui meldet Strg+V als Paste-Event mit Text.
         app.select_step(10, false);
         let _ = ctx.run_test(
-            press(vec![eframe::egui::Event::Paste("K.L.A.U.S.".to_owned())]),
+            press(vec![egui::Event::Paste("K.L.A.U.S.".to_owned())]),
             |ui| app.handle_step_shortcuts(ui.ctx()),
         );
         let pitches: Vec<u8> = app.project.lanes[0].steps[10..13]
@@ -1650,12 +1658,12 @@ mod tests {
         );
 
         // Entf leert die eingefügte Auswahl wieder.
-        let delete = eframe::egui::Event::Key {
-            key: eframe::egui::Key::Delete,
+        let delete = egui::Event::Key {
+            key: egui::Key::Delete,
             physical_key: None,
             pressed: true,
             repeat: false,
-            modifiers: eframe::egui::Modifiers::NONE,
+            modifiers: egui::Modifiers::NONE,
         };
         let _ = ctx.run_test(press(vec![delete]), |ui| {
             app.handle_step_shortcuts(ui.ctx())
@@ -1675,10 +1683,10 @@ mod tests {
         let (ctx, mut app, autosave) = test_app("piano-toolbar");
         app.selected_lane = 0;
         let width = 1024.0;
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(width, 900.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 900.0),
             )),
             ..Default::default()
         };
@@ -1692,14 +1700,14 @@ mod tests {
                     .shapes
                     .iter()
                     .find_map(|shape| match &shape.shape {
-                        eframe::egui::epaint::Shape::Text(text) if text.galley.text() == label => {
+                        egui::epaint::Shape::Text(text) if text.galley.text() == label => {
                             Some((text.pos, text.galley.size(), shape.clip_rect))
                         }
                         _ => None,
                     })
                     .unwrap_or_else(|| panic!("{label} fehlt"));
                 let (pos, size, clip) = shape;
-                let rect = eframe::egui::Rect::from_min_size(pos, size);
+                let rect = egui::Rect::from_min_size(pos, size);
                 assert!(
                     rect.right() <= width,
                     "{label} ragt aus dem Fenster: {rect:?}"
@@ -1716,9 +1724,8 @@ mod tests {
 
     #[test]
     fn inspector_offers_ab_conditions_without_clipping() {
-        let ctx = eframe::egui::Context::default();
-        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = super::KlausApp::new(&cc, Box::<crate::host::SilentHost>::default());
+        let ctx = egui::Context::default();
+        let mut app = super::KlausApp::new(&ctx, Box::<crate::host::SilentHost>::default());
         let autosave = std::env::temp_dir().join(format!(
             "klaus-inspector-ab-test-{}.json",
             std::process::id()
@@ -1728,10 +1735,10 @@ mod tests {
         app.project.lanes[0].steps[0].condition = Some(crate::model::TrigCondition::new(3, 4));
         app.selected_lane = 0;
         app.selected_step = 0;
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1280.0, 900.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 900.0),
             )),
             ..Default::default()
         };
@@ -1741,7 +1748,7 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|shape| match &shape.shape {
-                    eframe::egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                    egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
                     _ => None,
                 })
                 .collect();
@@ -1756,11 +1763,11 @@ mod tests {
         let _ = std::fs::remove_file(autosave);
     }
 
-    fn rendered_texts(ctx: &eframe::egui::Context, app: &mut super::KlausApp) -> Vec<String> {
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1280.0, 2400.0),
+    fn rendered_texts(ctx: &egui::Context, app: &mut super::KlausApp) -> Vec<String> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 2400.0),
             )),
             ..Default::default()
         };
@@ -1771,7 +1778,7 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|shape| match &shape.shape {
-                    eframe::egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                    egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
                     _ => None,
                 })
                 .collect();
@@ -1857,10 +1864,10 @@ mod tests {
         assert!(rows.contains(&(51, "RC · RIDE".to_owned())));
         assert!(rows.contains(&(60, "MIDI 60".to_owned())));
 
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1280.0, 1400.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 1400.0),
             )),
             ..Default::default()
         };
@@ -1874,7 +1881,7 @@ mod tests {
             texts.clear();
             row_tops.clear();
             for shape in &output.shapes {
-                if let eframe::egui::epaint::Shape::Text(text) = &shape.shape {
+                if let egui::epaint::Shape::Text(text) = &shape.shape {
                     let content = text.galley.text().to_owned();
                     if content == "RC · RIDE" || content == "HT · HIGH TOM" {
                         row_tops.push(text.pos.y);
@@ -1945,7 +1952,7 @@ mod tests {
 
     #[test]
     fn composer_timeline_zooms_shows_markers_and_reacts_to_clicks() {
-        use eframe::egui::{Event, PointerButton, Pos2, RawInput, Rect, epaint::Shape, vec2};
+        use egui::{Event, PointerButton, Pos2, RawInput, Rect, epaint::Shape, vec2};
         let (ctx, mut app, autosave) = test_app("composer-timeline");
         let scene_id = app.project.scenes[0].id;
         app.project.song_clips.clear();
@@ -1962,7 +1969,7 @@ mod tests {
         app.selected_song_clip = None;
 
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0));
-        let frame = |ctx: &eframe::egui::Context, app: &mut super::KlausApp, events| {
+        let frame = |ctx: &egui::Context, app: &mut super::KlausApp, events| {
             let output = ctx.run_test(
                 RawInput {
                     screen_rect: Some(screen),
@@ -2031,7 +2038,7 @@ mod tests {
 
     #[test]
     fn automation_points_are_added_by_tapping_and_moved_by_dragging() {
-        use eframe::egui::{Event, PointerButton, Pos2, RawInput, Rect, epaint::Shape, vec2};
+        use egui::{Event, PointerButton, Pos2, RawInput, Rect, epaint::Shape, vec2};
         let (ctx, mut app, autosave) = test_app("automation-ui");
         let scene_id = app.project.scenes[0].id;
         app.project.song_clips.clear();

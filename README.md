@@ -617,7 +617,7 @@ Die Reihenfolge ist bewusst gewählt: Ein Live-Instrument braucht zuerst verläs
 
 ### Plug-in-Prototyp ausprobieren
 
-Das Plug-in ist ein CLAP-Plug-in, noch ohne Oberfläche. Es spielt im Takt der DAW, jede Kette auf ihrem MIDI-Kanal, und reicht eingehende Noten und das Audio unverändert durch. Hat das Projekt einen Song, spielt Klaus den Song ab Takt 1 der DAW, mit allen Szenenwechseln; sonst loopt er die aktive Szene. Die CI baut es bei jedem Lauf als Artefakt `KLAUS-Sequencer-58-CLAP-Windows-x64`; es ist noch kein Teil der Releases.
+Das Plug-in ist ein CLAP-Plug-in mit der gewohnten K.L.A.U.S.-Oberfläche im Plug-in-Fenster. Ports, MIDI-Clock und die Transportknöpfe fehlen dort, denn das macht die DAW; alles andere lässt sich wie in der App bearbeiten und landet sofort im laufenden Plug-in und beim Speichern im DAW-Projekt. Es spielt im Takt der DAW, jede Kette auf ihrem MIDI-Kanal, und reicht eingehende Noten und das Audio unverändert durch. Hat das Projekt einen Song, spielt Klaus den Song ab Takt 1 der DAW, mit allen Szenenwechseln; sonst loopt er die aktive Szene. Die CI baut es bei jedem Lauf als Artefakt `KLAUS-Sequencer-58-CLAP-Windows-x64`; es ist noch kein Teil der Releases.
 
 **Welches Projekt?** Ein neu eingefügtes Plug-in startet mit dem Projekt, das in der Standalone-App unter Info → Plug-in → „Dieses Projekt“ gewählt ist, sonst mit der Demo-Szene. Danach gehört das Projekt zur DAW: Es wird mit dem DAW-Projekt gespeichert und beim Öffnen wieder geladen. Ein späterer Wechsel des Startprojekts ändert bereits eingefügte Plug-ins nicht.
 
@@ -704,7 +704,7 @@ Seit v1.2 ist K.L.A.U.S. ein Cargo-Workspace aus drei Crates: Kern, Oberfläche 
 | `src/host.rs` | `StandaloneHost`: erfüllt die Host-Schnittstelle der Oberfläche mit echten Ports und dem Sequencer-Thread |
 | `src/main.rs` | eframe-Fenster, Icon, Start mit Projektdatei aus der Kommandozeile |
 
-**`crates/klaus-ui`**: die egui-Oberfläche (Abhängigkeiten: `klaus-core`, eframe, image, rfd; kein midir)
+**`crates/klaus-ui`**: die egui-Oberfläche (Abhängigkeiten: `klaus-core`, egui, image, rfd; eframe nur mit dem Feature `eframe` für die App; kein midir)
 
 | Modul | Verantwortung |
 |---|---|
@@ -722,6 +722,8 @@ Reine MIDI-Bytes (Note-On/Off, Controller, Programmwechsel, Panic, Verbindungsst
 | `lib.rs` | nice-plug-Anbindung: Transport der DAW lesen, eigene und durchgereichte Noten zeitlich sortiert ausgeben |
 | `tests/clap_host.rs` | Test-Host: lädt das gebaute Plug-in über CLAP und vergleicht seine Noten mit dem `Player` |
 | `tests/no_alloc.rs` | prüft mit einem zählenden Allokator, dass der Audio-Thread keinen Speicher anfordert, auch bei Songs mit Szenenwechseln |
+| `editor.rs` | Plug-in-Fenster mit nice-plug-egui: baut beim Öffnen eine `KlausApp` mit dem `PluginHost` und baut sie beim Schließen wieder ab |
+| `bridge.rs` | Brücke zwischen Fenster und Audio-Thread: Das Fenster hat seine eigene Projektkopie und schickt Änderungen als fertige Kopie hinüber; zurück kommen Lauflichter und Wiedergabestatus. `PluginHost` erfüllt damit die Host-Schnittstelle der Oberfläche |
 | `store.rs` | Projekt im DAW-Projekt: speichert das Projekt-JSON, baut beim Laden auf dem Hauptthread einen neuen `Player` und übergibt ihn ohne Warten an den Audio-Thread |
 | `tests/song_export.rs` | spielt die drei Beispielsongs und vergleicht jede Note mit dem MIDI-Export |
 

@@ -12,9 +12,14 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+crossbeam-queue = "0.3"
 klaus-core = { path = "../klaus-core" }
-# Nur CLAP, ohne Editor, VST3 und Logging-Abo; die kommen später.
-nice-plug = { version = "0.4.2", default-features = false }
+# Die Oberfläche ohne eframe: Das Fenster stellt nice-plug-egui.
+klaus-ui = { path = "../klaus-ui", default-features = false }
+# Nur CLAP mit Editor, ohne VST3 und Logging-Abo; VST3 kommt mit v2.1.
+nice-plug = { version = "0.4.2", default-features = false, features = ["editor"] }
+nice-plug-egui = "0.6.0"
+egui = { version = "0.37", default-features = false }
 
 [dev-dependencies]
 # Ein echter CLAP-Host für den Test, der die gebaute .clap-Datei lädt.
