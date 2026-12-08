@@ -5,7 +5,7 @@
 
 pub use klaus_core::{
     arpeggiator, engine, generator, library, midi_export, midi_import, midi_message, model,
-    persistence, presets, scene_generator, step_edit, take_edit, transport,
+    persistence, presets, render, scene_generator, step_edit, take_edit, transport,
 };
 
 pub mod app;

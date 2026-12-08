@@ -5,6 +5,14 @@
 - Plug-in-Konzept in `docs/konzept-plugin.md`: CLAP zuerst, VST3 danach, nice-plug als Framework, Timing im Host-Takt, Workspace-Umbau als Vorstufe
 - Fahrplan um v1.2 (Umbau), v2.0 (CLAP-Plug-in) und v2.1 (VST3) ergänzt
 
+### v2.0-Prototyp – Klaus hört zu
+
+- Neues Crate `crates/klaus-plugin`: K.L.A.U.S. als CLAP-Plug-in auf Basis von nice-plug, noch ohne Oberfläche. Spielt die Demo-Szene im Takt der DAW über einen Noten-Ausgang, jede Kette auf ihrem Kanal; eingehende Noten und Audio laufen unverändert durch
+- Timing im Host-Takt: Noten sitzen auf ihrem Sample, unabhängig von der Blockgröße; endet ein Loop mitten im Block, wird der Block dort geteilt; bei Sprüngen und Stopp gehen hängende Noten zuerst aus, dann setzt Klaus still auf der neuen Position an; Tempo folgt der DAW
+- Sieben Timing-Tests mit simuliertem Transport (Blockgrößen von 64 bis 4096, Start mitten im Takt, Loop auf und zwischen Blockgrenzen, Sprung, Tempo, Stopp)
+- CI baut die `.clap`-Datei, prüft sie mit clap-validator (33 bestanden, 0 fehlgeschlagen) und legt sie als Artefakt ab
+- Die Übersetzung von Steps in Noten (Mute, Solo, Probability, Bedingungen, Ratchets, Gate, Transposition) liegt jetzt als `render` in `klaus-core`; Sequencer-Thread und Plug-in nutzen dieselbe Funktion
+
 ### v1.2 – Klaus räumt auf (erscheint mit 2.0)
 
 - egui und eframe von 0.32 auf 0.37, die Version, die auch der egui-Adapter des Plug-in-Frameworks nutzt

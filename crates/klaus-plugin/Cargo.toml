@@ -1,0 +1,17 @@
+[package]
+name = "klaus-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "K.L.A.U.S. Sequencer 58 als CLAP-Plug-in"
+publish = false
+
+[lib]
+# cdylib wird zur .clap-Datei, rlib braucht der Test.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+klaus-core = { path = "../klaus-core" }
+# Nur CLAP, ohne Editor, VST3 und Logging-Abo; die kommen später.
+nice-plug = { version = "0.4.2", default-features = false }

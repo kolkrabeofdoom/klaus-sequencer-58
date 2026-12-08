@@ -15,6 +15,7 @@ pub mod midi_message;
 pub mod model;
 pub mod persistence;
 pub mod presets;
+pub mod render;
 pub mod scene_generator;
 pub mod step_edit;
 pub mod take_edit;

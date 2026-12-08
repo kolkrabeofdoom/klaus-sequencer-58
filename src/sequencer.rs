@@ -20,9 +20,10 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::arpeggiator::{ArpNote, Arpeggiator};
-use crate::engine::{StepTrigger, division_seconds, step_fires};
+use crate::engine::StepTrigger;
 use crate::midi::{ClockMessage, MidiSender, control_change, note_off, note_on};
-use crate::model::{LaneKind, MidiClockMode, Project, StepState};
+use crate::model::{MidiClockMode, Project};
+use crate::render::step_messages;
 use crate::transport::{Transport, TransportOutput};
 
 /// Wie weit der Sequencer in die Zukunft plant.
@@ -305,8 +306,7 @@ fn push_transport_outputs(
     }
 }
 
-/// Erzeugt Note-On/Off für einen Step: Mute, Solo, Live-Skips, Probability,
-/// A:B-Bedingung, Ratchets, Gate und Songtransposition.
+/// Plant Note-On/Off eines Steps ab `base_time`.
 fn push_step(
     project: &Project,
     transport: &Transport,
@@ -314,54 +314,13 @@ fn push_step(
     base_time: Instant,
     planned: &mut Vec<PlannedMidi>,
 ) {
-    let any_solo = project.lanes.iter().any(|lane| lane.solo);
-    let Some(lane) = project.lanes.get(trigger.lane) else {
-        return;
-    };
-    if lane.muted || (any_solo && !lane.solo) {
-        return;
-    }
-    if transport.live_skips.contains(&(trigger.lane, trigger.step)) {
-        return;
-    }
-    let Some(step) = lane.steps.get(trigger.step) else {
-        return;
-    };
-    if step.state != StepState::Active || step.notes.is_empty() {
-        return;
-    }
-    if !step_fires(step, trigger.lane, trigger.step, trigger.cycle) {
-        return;
-    }
-    let Some(chain) = project.chains.get(trigger.chain) else {
-        return;
-    };
-    let channel = chain.route.channel.clamp(1, 16);
-    let step_seconds = division_seconds(project.bpm, chain.division);
-    let ratchets = step.ratchets.clamp(1, 8);
-    let slice_seconds = step_seconds / f64::from(ratchets);
-    for ratchet in 0..ratchets {
-        let note_time = base_time + Duration::from_secs_f64(slice_seconds * f64::from(ratchet));
-        for note in &step.notes {
-            let pitch = if transport.song_playback_active && lane.kind == LaneKind::Melody {
-                (i16::from(note.pitch) + i16::from(transport.song_transpose)).clamp(0, 127) as u8
-            } else {
-                note.pitch
-            };
-            let gate_seconds = (slice_seconds * f64::from(note.gate.clamp(0.05, 1.0)))
-                .clamp(0.001, slice_seconds * 0.98);
-            planned.push(PlannedMidi::Message {
-                at: note_time,
-                data: note_on(channel, pitch, note.velocity),
-                len: 3,
-            });
-            planned.push(PlannedMidi::Message {
-                at: note_time + Duration::from_secs_f64(gate_seconds),
-                data: note_off(channel, pitch),
-                len: 3,
-            });
-        }
-    }
+    let mut messages = Vec::new();
+    step_messages(project, transport, trigger, &mut messages);
+    planned.extend(messages.into_iter().map(|message| PlannedMidi::Message {
+        at: base_time + Duration::from_secs_f64(message.offset_seconds),
+        data: message.data,
+        len: message.len,
+    }));
 }
 
 fn send(midi: &MidiSender, planned: Vec<PlannedMidi>) {
