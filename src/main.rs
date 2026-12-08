@@ -27,7 +27,7 @@ fn main() -> eframe::Result {
         "K.L.A.U.S. Sequencer 58",
         options,
         Box::new(|cc| {
-            let mut app = KlausApp::new(cc, Box::new(StandaloneHost::new()));
+            let mut app = KlausApp::new(&cc.egui_ctx, Box::new(StandaloneHost::new()));
             // Doppelklick auf eine Projektdatei übergibt ihren Pfad als erstes
             // Argument; Demo-Aufnahmen starten ohne Browser.
             let capture = promo_capture

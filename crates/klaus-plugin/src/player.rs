@@ -92,6 +92,35 @@ impl Player {
         self.expected_beats.is_some()
     }
 
+    /// Übernimmt ein in der Oberfläche bearbeitetes Projekt und gibt das alte
+    /// zurück, damit es außerhalb des Audio-Threads freigegeben werden kann.
+    ///
+    /// Eine Szene läuft einfach mit dem neuen Projekt weiter, wie in der
+    /// Standalone-App. Ein Song setzt sich still neu auf die aktuelle
+    /// Position, weil Szenenwechsel im Song das Projekt selbst verändern.
+    pub fn replace_project(&mut self, mut project: Project, out: &mut Vec<OutEvent>) -> Project {
+        project.midi_clock_mode = MidiClockMode::Internal;
+        project.bpm = self.project.bpm;
+        let song_mode = !project.song_clips.is_empty() && project.song_length_pulses() > 0;
+        let relocate = self.song_mode || song_mode;
+        self.song_mode = song_mode;
+        let old = std::mem::replace(&mut self.project, project);
+        if relocate && self.expected_beats.take().is_some() {
+            self.release_all(0, out);
+        }
+        old
+    }
+
+    /// Beendet sofort alle klingenden Noten, etwa für eine Panik aus der Oberfläche.
+    pub fn release_notes(&mut self, out: &mut Vec<OutEvent>) {
+        self.release_all(0, out);
+    }
+
+    /// Was die Oberfläche anzeigen soll: läuft die Wiedergabe, und wo steht jede Reihe.
+    pub fn engine_view(&self) -> &klaus_core::engine::PreviewEngine {
+        &self.transport.engine
+    }
+
     /// Rechnet einen Block und hängt seine Nachrichten zeitlich sortiert an `out`.
     ///
     /// Endet ein Loop mitten im Block, rechnet Klaus bis zum Loopende, springt

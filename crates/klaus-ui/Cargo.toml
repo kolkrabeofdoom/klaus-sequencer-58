@@ -7,8 +7,14 @@ license.workspace = true
 description = "Oberfläche von K.L.A.U.S. Sequencer 58, unabhängig davon, wer die MIDI-Ports stellt"
 publish = false
 
+[features]
+# Die Standalone-App braucht eframe für ihr Fenster, das Plug-in nicht.
+default = ["eframe"]
+eframe = ["dep:eframe"]
+
 [dependencies]
-eframe.workspace = true
+eframe = { workspace = true, optional = true }
+egui = { version = "0.37", default-features = false, features = ["default_fonts"] }
 image = { version = "0.25.8", default-features = false, features = ["png"] }
 klaus-core = { path = "../klaus-core" }
 rfd = "0.15.4"

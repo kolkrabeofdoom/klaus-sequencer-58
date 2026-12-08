@@ -7,6 +7,7 @@
 //! und ohne Speicher anzufordern. Den alten Player gibt er zum Aufräumen
 //! zurück, damit auch das Freigeben nicht im Audio-Thread passiert.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use klaus_core::library::{default_settings_path, load_settings};
@@ -19,6 +20,9 @@ use crate::player::Player;
 #[derive(Default)]
 struct Inner {
     json: RwLock<String>,
+    /// Zählt, wie oft die DAW einen Zustand geladen hat; ein offenes Fenster
+    /// erkennt daran, dass es das Projekt neu einlesen muss.
+    generation: AtomicU64,
     pending: Mutex<Option<Box<Player>>>,
     retired: Mutex<Option<Box<Player>>>,
 }
@@ -56,7 +60,21 @@ impl ProjectStore {
         }
     }
 
-    /// Das gespeicherte Projekt-JSON, etwa für Tests.
+    pub fn generation(&self) -> u64 {
+        self.inner.generation.load(Ordering::Acquire)
+    }
+
+    /// Neuer Stand aus der Oberfläche, damit die DAW ihn beim Speichern
+    /// bekommt. Der Audio-Thread hat ihn schon auf anderem Weg.
+    pub fn update_json(&self, json: String) {
+        *self
+            .inner
+            .json
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = json;
+    }
+
+    /// Das gespeicherte Projekt-JSON.
     pub fn json(&self) -> String {
         self.inner
             .json
@@ -89,6 +107,7 @@ impl PersistentField<'_, String> for ProjectStore {
                 .json
                 .write()
                 .unwrap_or_else(PoisonError::into_inner) = json;
+            self.inner.generation.fetch_add(1, Ordering::AcqRel);
         }
     }
 

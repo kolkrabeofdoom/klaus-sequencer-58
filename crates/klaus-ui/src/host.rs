@@ -48,7 +48,21 @@ pub struct ClockReport {
     pub last_external_clock: Option<Instant>,
 }
 
-pub trait Host {
+/// `Send`, weil das Plug-in die Oberfläche auf dem Fensterthread der DAW
+/// erzeugt und wieder abbaut.
+pub trait Host: Send {
+    /// Bringt der Host ein Projekt mit, startet die Oberfläche damit und
+    /// speichert nichts selbst (Plug-in: das Projekt aus dem DAW-Projekt).
+    fn hosted_project(&mut self) -> Option<Project> {
+        None
+    }
+
+    /// Eigene MIDI-Ports, MIDI-Clock und Transport anzeigen? Im Plug-in macht
+    /// das die DAW.
+    fn standalone(&self) -> bool {
+        true
+    }
+
     /// Fragt die verfügbaren Ports neu ab; die Antwort kommt als [`HostEvent::Ports`].
     fn refresh_ports(&mut self, port: Port);
     fn connect(&mut self, port: Port, name: String);

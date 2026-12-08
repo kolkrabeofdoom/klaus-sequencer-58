@@ -5,6 +5,14 @@
 - Plug-in-Konzept in `docs/konzept-plugin.md`: CLAP zuerst, VST3 danach, nice-plug als Framework, Timing im Host-Takt, Workspace-Umbau als Vorstufe
 - Fahrplan um v1.2 (Umbau), v2.0 (CLAP-Plug-in) und v2.1 (VST3) ergänzt
 
+### v2.0, Etappe 3 – Klaus zeigt Gesicht
+
+- Das Plug-in hat ein Fenster: die gewohnte K.L.A.U.S.-Oberfläche über nice-plug-egui (egui 0.37, dieselbe Version wie die App). Ports, MIDI-Clock, MIDI-Leiste und Transportknöpfe sind im Plug-in ausgeblendet; oben steht stattdessen, ob die DAW gerade spielt
+- Bearbeiten im Fenster wirkt sofort im laufenden Plug-in und landet beim Speichern im DAW-Projekt. Lädt die DAW einen anderen Zustand, zeigt ein offenes Fenster das neue Projekt
+- Lauflichter und Wiedergabestatus kommen vom Audio-Thread zurück; Panik und Vorhören aus dem Fenster gehen an den Noten-Ausgang
+- `klaus-ui` braucht eframe nur noch für die App (Feature `eframe`, Standard): `KlausApp::new` nimmt einen egui-Kontext, `KlausApp::show` zeichnet ein Bild. Neue Host-Methoden `hosted_project` und `standalone`; im Plug-in speichert die Oberfläche keinen Autosave
+- Noch nicht im Plug-in: Szenen live während der Wiedergabe starten, Arpeggiator und Aufnahme aus dem Noten-Eingang; das kommt mit Etappe 4
+
 ### v2.0, Etappe 2 – Klaus merkt sich, was er spielt
 
 - Projekt im DAW-Projekt: Das Plug-in speichert sein Projekt im Zustand, den die DAW mit ihrem Projekt sichert, und lädt es beim Öffnen wieder. Der neue Player entsteht auf dem Hauptthread und wird dem Audio-Thread ohne Warten übergeben; der alte beendet vorher seine Noten

@@ -1,4 +1,4 @@
-use eframe::egui::{self, Color32, CornerRadius, Stroke, Style, Visuals};
+use egui::{self, Color32, CornerRadius, Stroke, Style, Visuals};
 
 pub const GRAPHITE: Color32 = Color32::from_rgb(16, 20, 23);
 pub const PANEL: Color32 = Color32::from_rgb(24, 30, 33);

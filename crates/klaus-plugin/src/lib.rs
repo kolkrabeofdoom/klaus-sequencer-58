@@ -1,7 +1,7 @@
-//! K.L.A.U.S. Sequencer 58 als CLAP-Plug-in (Prototyp „Klaus hört zu“).
+//! K.L.A.U.S. Sequencer 58 als CLAP-Plug-in.
 //!
-//! Noch ohne Oberfläche: Klaus spielt die Demo-Szene im Takt der DAW über
-//! einen Noten-Ausgang, eine Note pro Kette auf deren MIDI-Kanal. Eingehende
+//! Klaus spielt im Takt der DAW über einen Noten-Ausgang, jede Kette auf
+//! ihrem MIDI-Kanal, und bringt seine gewohnte Oberfläche mit. Eingehende
 //! Noten reicht er unverändert weiter, damit er in einer Instrumentenspur vor
 //! dem Synth sitzen kann, ohne das Keyboard zu schlucken. Audio läuft
 //! unberührt durch.
@@ -13,9 +13,12 @@ use nice_plug::prelude::*;
 
 use klaus_core::model::Project;
 
+pub mod bridge;
+pub mod editor;
 pub mod player;
 pub mod store;
 
+use bridge::{Bridge, Feedback};
 use player::{Block, OutEvent, Player};
 use store::{ProjectStore, start_project};
 
@@ -24,6 +27,9 @@ pub struct Klaus {
     /// Hinter einer Box, damit ein neu geladenes Projekt per Zeigertausch
     /// übernommen werden kann.
     player: Box<Player>,
+    /// Verbindung zum Plug-in-Fenster.
+    bridge: Arc<Bridge>,
+    editor_state: Arc<nice_plug_egui::EguiEditorState>,
     /// Vorab reservierte Puffer, damit der Audio-Thread nicht allokiert.
     generated: Vec<OutEvent>,
     merged: Vec<PluginNoteEvent<Self>>,
@@ -48,11 +54,14 @@ pub fn demo_project() -> Project {
 impl Default for Klaus {
     fn default() -> Self {
         let project = start_project();
+        let store = ProjectStore::with_project(&project);
         Self {
             params: Arc::new(KlausParams {
-                project: ProjectStore::with_project(&project),
+                project: store.clone(),
             }),
             player: Box::new(Player::new(project)),
+            bridge: Bridge::new(store),
+            editor_state: editor::default_state(),
             generated: Vec::with_capacity(1024),
             merged: Vec::with_capacity(2048),
         }
@@ -83,6 +92,11 @@ fn to_note_event(event: OutEvent) -> Option<PluginNoteEvent<Klaus>> {
             channel,
             cc: data1,
             value: f32::from(data2) / 127.0,
+        }),
+        0xC0 => Some(NoteEvent::MidiProgramChange {
+            timing,
+            channel,
+            program: data1,
         }),
         _ => None,
     }
@@ -119,10 +133,14 @@ impl Plugin for Klaus {
 
     type SysExMessage = ();
     type BackgroundTask = ();
-    type Editor = ();
+    type Editor = nice_plug_egui::EguiEditor<editor::KlausEditor>;
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
+    }
+
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
+        editor::create(self.editor_state.clone(), self.bridge.clone())
     }
 
     fn process(
@@ -155,7 +173,30 @@ impl Plugin for Klaus {
             std::mem::swap(&mut self.player, &mut fresh);
             self.params.project.retire(fresh);
         }
+        // Aus dem Fenster: bearbeitetes Projekt, Panik, Vorhören.
+        if let Some(edited) = self.bridge.take_edited() {
+            let old = self.player.replace_project(edited, &mut self.generated);
+            self.bridge.retire(old);
+        }
+        if self.bridge.take_panic() {
+            self.player.release_notes(&mut self.generated);
+            for channel in 0..16 {
+                self.generated.push(OutEvent {
+                    timing: 0,
+                    data: [0xB0 | channel, 123, 0],
+                });
+            }
+        } else if self.bridge.take_release() {
+            self.player.release_notes(&mut self.generated);
+        }
+        while let Some((data, len)) = self.bridge.take_live() {
+            if len >= 2 {
+                self.generated.push(OutEvent { timing: 0, data });
+            }
+        }
         self.player.process(&block, &mut self.generated);
+        self.bridge
+            .publish(Feedback::from_engine(self.player.engine_view()));
 
         // Eingehende und eigene Ereignisse zeitlich sortiert zusammenführen;
         // CLAP verlangt aufsteigende Zeitpunkte. Beide Folgen sind schon

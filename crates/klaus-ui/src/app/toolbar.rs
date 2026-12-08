@@ -28,6 +28,19 @@ impl KlausApp {
 
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         ui.add_space(18.0);
+                        if !self.standalone {
+                            // Im Plug-in starten, stoppen und takten die DAW.
+                            ui.label(
+                                RichText::new(if self.transport.engine.playing {
+                                    "IM TAKT DER DAW · LÄUFT"
+                                } else {
+                                    "IM TAKT DER DAW · WARTET"
+                                })
+                                .color(theme::CYAN)
+                                .strong(),
+                            );
+                            return;
+                        }
                         let play_label = if self.transport.engine.playing {
                             "II"
                         } else {
@@ -146,7 +159,7 @@ impl KlausApp {
             )
             .show(root, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if is_compact(ui.ctx()) {
+                    if self.standalone && is_compact(ui.ctx()) {
                         if ui
                             .selectable_label(self.midi_bar_open, "MIDI")
                             .on_hover_text("MIDI-Leiste ein- oder ausklappen")
@@ -232,7 +245,7 @@ impl KlausApp {
                     {
                         self.composer_open = true;
                     }
-                    if ui.ctx().content_rect().width() >= NARROW_WIDTH {
+                    if self.standalone && ui.ctx().content_rect().width() >= NARROW_WIDTH {
                         ui.separator();
                         self.clock_controls(ui);
                     }
