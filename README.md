@@ -607,7 +607,11 @@ Die verbindlichen visuellen Referenzen sind [`assets/klaussequencer58-character-
 | **v0.13** ✅ | Klaus liest fremde Partituren | MIDI-Import in Patterns; Exportvarianten (Spur pro Reihe, Type 0); Generator für ganze Szenen |
 | **v1.0** ✅ | Klaus geht auf Tour | Installer; Projektbrowser |
 | **v1.1** ✅ | Klaus bekommt Fingerspitzengefühl | Kompaktes Layout und UI-Größe, getestet bei 125, 150 und 200 %; Touch-Gesten: langes Drücken, Steps malen, Pinch-Zoom, Doppeltipp |
-| danach | Klaus lernt Hosts kennen | Plug-in-Adapter, beginnend mit CLAP; VST3 und LV2 folgen. Setzt den Timing-Umbau aus v0.10 voraus, weil im Plug-in der Host die Uhr führt |
+| **v1.2** | Klaus räumt auf | egui 0.37, Workspace mit `klaus-core`, `klaus-ui`, `klaus-app`; Vorbereitung fürs Plug-in ohne sichtbare neue Funktion |
+| **v2.0** | Klaus zieht ins Studio | CLAP-Plug-in im Host-Takt mit Oberfläche, Zustand im DAW-Projekt und Host-Parametern; vorher ein Prototyp ohne Oberfläche |
+| **v2.1** | Klaus lernt Steinberg | VST3 für Ableton Live und Cubase |
+
+Wie das Plug-in gebaut werden soll, beschreibt das [Plug-in-Konzept](docs/konzept-plugin.md): Formate, Framework-Wahl, Timing im Host-Takt, Echtzeit-Regeln, Installation, Tests und Risiken.
 
 Die Reihenfolge ist bewusst gewählt: Ein Live-Instrument braucht zuerst verlässliches Timing, danach neue Funktionen.
 
@@ -632,7 +636,7 @@ Die Reihenfolge ist bewusst gewählt: Ein Live-Instrument braucht zuerst verläs
 | Composer/Songmodus | Zeitleiste mit Zoom, Marker, Start ab Marker, CC-Automation ✅ | Kurvenformen (exponentiell, Stufen) | Abschnitte als Einheit verschieben |
 | MIDI-Export/-Import | Type 1 je Kette oder Reihe, Type 0, Import als Szene ✅ | Import langer Dateien über mehrere Szenen | Export einzelner Abschnitte |
 | Projektdateien/Undo | Projektbrowser, Dateizuordnung `.klaus58`, Beispielprojekte ✅ | Vorschaubild auf den Projektkarten | Versionierung |
-| Plug-ins | Engine, Transport und Timing ohne UI-Abhängigkeit | Host-Clock als Zeitquelle vorbereiten | CLAP, danach VST3 und LV2 |
+| Plug-ins | Engine, Transport und Timing ohne UI-Abhängigkeit; [Konzept](docs/konzept-plugin.md) | Workspace-Umbau (v1.2), CLAP-Prototyp | CLAP (v2.0), VST3 (v2.1), später LV2 |
 | Touch | kompaktes Layout, UI-Größe, Gesten ✅ | Praxistest auf echten Touchgeräten | optimierte Tablet-Layouts |
 
 Die Roadmap ist eine Richtung, kein Dogma. Musikalisch sinnvolle Rückmeldungen dürfen sie verändern. Software ist schließlich ein sozialer Prozess – nur mit mehr Semikolons.
