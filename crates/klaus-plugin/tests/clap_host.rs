@@ -7,12 +7,15 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use clack_extensions::state::PluginState;
 use clack_host::events::event_types::{TransportEvent, TransportFlags};
 use clack_host::events::spaces::CoreEventSpace;
 use clack_host::events::{EventFlags, EventHeader};
 use clack_host::prelude::*;
 use clack_host::utils::{BeatTime, SecondsTime};
 
+use klaus_core::model::Project;
+use klaus_core::persistence::load_project;
 use klaus_plugin::demo_project;
 use klaus_plugin::player::{Block, Player};
 
@@ -146,8 +149,8 @@ fn session() -> Vec<Step> {
 }
 
 /// Was der `Player` ohne Host für dieselben Blöcke ausgibt.
-fn expected(session: &[Step]) -> Vec<Note> {
-    let mut player = Player::new(demo_project());
+fn expected(session: &[Step], project: Project) -> Vec<Note> {
+    let mut player = Player::new(project);
     let mut out = Vec::new();
     let mut notes = Vec::new();
     let mut start = 0_u64;
@@ -186,8 +189,10 @@ fn expected(session: &[Step]) -> Vec<Note> {
 /// Threads; Tests laufen aber parallel.
 static ENTRY_LOCK: Mutex<()> = Mutex::new(());
 
-/// Was das geladene Plug-in über CLAP ausgibt.
-fn through_clap(session: &[Step]) -> Vec<Note> {
+/// Was das geladene Plug-in über CLAP ausgibt. `state` ist ein gespeicherter
+/// Plug-in-Zustand, den der Host wie beim Öffnen eines DAW-Projekts lädt;
+/// `saved` bekommt den Zustand nach der Session.
+fn through_clap(session: &[Step], state: Option<&[u8]>, saved: Option<&mut Vec<u8>>) -> Vec<Note> {
     let _serial = ENTRY_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -214,6 +219,14 @@ fn through_clap(session: &[Step]) -> Vec<Note> {
     let mut instance =
         PluginInstance::<TestHost>::new(|_| TestShared, |_| (), &entry, id, &host_info)
             .expect("Instanz");
+    let state_ext: Option<PluginState> = instance.plugin_handle().get_extension();
+    if let Some(state) = state {
+        state_ext
+            .expect("Plug-in speichert Zustand")
+            .load(&instance.plugin_handle(), &mut &state[..])
+            .expect("Zustand lädt");
+    }
+
     let config = PluginAudioConfiguration {
         sample_rate: RATE,
         min_frames_count: 1,
@@ -291,6 +304,12 @@ fn through_clap(session: &[Step]) -> Vec<Note> {
 
     let processor = processor.stop_processing();
     instance.deactivate(processor);
+    if let Some(saved) = saved {
+        state_ext
+            .expect("Plug-in speichert Zustand")
+            .save(&instance.plugin_handle(), saved)
+            .expect("Zustand speichert");
+    }
     notes
 }
 
@@ -300,8 +319,8 @@ fn plugin_loaded_by_a_clap_host_plays_exactly_like_the_player() {
     // Gleichzeitige Noten dürfen in beliebiger Reihenfolge kommen, nur nie
     // ein Anschlag vor dem Ende derselben Taste: Deshalb wird nach Zeit,
     // dann Aus vor An, dann Kanal und Taste verglichen.
-    let mut expected = expected(&session);
-    let mut actual = through_clap(&session);
+    let mut expected = expected(&session, demo_project());
+    let mut actual = through_clap(&session, None, None);
     expected.sort();
     actual.sort();
     assert!(
@@ -316,7 +335,7 @@ fn plugin_loaded_by_a_clap_host_plays_exactly_like_the_player() {
 
 #[test]
 fn every_note_started_through_clap_is_released() {
-    let notes = through_clap(&session());
+    let notes = through_clap(&session(), None, None);
     let mut open = std::collections::BTreeMap::<(u8, u8), i32>::new();
     for (time, on, channel, key) in notes {
         let count = open.entry((channel, key)).or_default();
@@ -332,4 +351,60 @@ fn every_note_started_through_clap_is_released() {
         open.values().all(|&count| count == 0),
         "hängende Noten: {open:?}"
     );
+}
+
+/// Wie eine DAW, die ein gespeichertes Projekt öffnet: Der Zustand enthält
+/// ein anderes K.L.A.U.S.-Projekt (hier ein Beispielsong), und das Plug-in
+/// spielt danach genau dieses. Beim erneuten Speichern kommt es unverändert
+/// wieder heraus.
+#[test]
+fn project_saved_in_the_daw_comes_back_and_plays() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../installer/beispiele/Pendel in A-Moll.klaus58");
+    let song = load_project(&path).expect("Beispiel lädt");
+
+    // Zustand eines frischen Plug-ins holen und das Projekt darin austauschen.
+    let mut fresh_state = Vec::new();
+    through_clap(&session()[..1], None, Some(&mut fresh_state));
+    let mut state = read_state(&fresh_state);
+    let fields = state["fields"].as_object_mut().expect("Felder im Zustand");
+    let stored = fields.get("project").expect("Projekt im Zustand");
+    assert!(stored.is_string(), "Projekt reist als Text");
+    fields.insert(
+        "project".to_owned(),
+        serde_json::Value::String(serde_json::to_string(&song.to_json().unwrap()).unwrap()),
+    );
+    let state = write_state(&state);
+
+    let session = session();
+    let mut saved_again = Vec::new();
+    let mut actual = through_clap(&session, Some(&state), Some(&mut saved_again));
+    let mut expected = expected(&session, song.clone());
+    actual.sort();
+    expected.sort();
+    assert!(!expected.is_empty());
+    assert_eq!(actual, expected, "Plug-in spielt das geladene Projekt");
+
+    let saved_again = read_state(&saved_again);
+    let project_json: String =
+        serde_json::from_str(saved_again["fields"]["project"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        klaus_core::persistence::project_from_json(&project_json).unwrap(),
+        song,
+        "gespeichertes Projekt ist das geladene"
+    );
+}
+
+/// nice-plug legt vor das JSON des Zustands dessen Länge als 8 Bytes.
+fn read_state(bytes: &[u8]) -> serde_json::Value {
+    let (length, json) = bytes.split_at(8);
+    let length = u64::from_le_bytes(length.try_into().unwrap()) as usize;
+    serde_json::from_slice(&json[..length]).expect("Zustand ist JSON")
+}
+
+fn write_state(state: &serde_json::Value) -> Vec<u8> {
+    let json = serde_json::to_vec(state).unwrap();
+    let mut bytes = (json.len() as u64).to_le_bytes().to_vec();
+    bytes.extend(json);
+    bytes
 }

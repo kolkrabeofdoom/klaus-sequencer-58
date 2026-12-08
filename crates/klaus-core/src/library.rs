@@ -47,6 +47,9 @@ pub struct AppSettings {
     /// UI-Größe zusätzlich zur Windows-Skalierung, 0,8 bis 1,5.
     #[serde(default = "ui_zoom_default")]
     pub ui_zoom: f32,
+    /// Projekt, mit dem ein frisch eingefügtes Plug-in startet; `None` = Demo-Szene.
+    #[serde(default)]
+    pub plugin_project: Option<PathBuf>,
 }
 
 impl Default for AppSettings {
@@ -56,6 +59,7 @@ impl Default for AppSettings {
             projects_dir: None,
             show_browser_on_start: true,
             ui_zoom: ui_zoom_default(),
+            plugin_project: None,
         }
     }
 }

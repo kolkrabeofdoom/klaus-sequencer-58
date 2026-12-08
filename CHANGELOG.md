@@ -5,6 +5,15 @@
 - Plug-in-Konzept in `docs/konzept-plugin.md`: CLAP zuerst, VST3 danach, nice-plug als Framework, Timing im Host-Takt, Workspace-Umbau als Vorstufe
 - Fahrplan um v1.2 (Umbau), v2.0 (CLAP-Plug-in) und v2.1 (VST3) ergänzt
 
+### v2.0, Etappe 2 – Klaus merkt sich, was er spielt
+
+- Projekt im DAW-Projekt: Das Plug-in speichert sein Projekt im Zustand, den die DAW mit ihrem Projekt sichert, und lädt es beim Öffnen wieder. Der neue Player entsteht auf dem Hauptthread und wird dem Audio-Thread ohne Warten übergeben; der alte beendet vorher seine Noten
+- Startprojekt für neue Plug-ins: in der Standalone-App unter Info → Plug-in wählbar („Dieses Projekt“ oder „Demo-Szene“)
+- Songs im Takt der DAW: Hat das Projekt Song-Clips, spielt Klaus den Song ab Takt 1 der DAW, sonst loopt er die Szene. Sprünge spielen still vom Songanfang bis zur Zielposition, damit Szenen, Clips und Zufallsfolgen genau dort stehen, wo sie beim Durchspielen stünden
+- Kein Speicher im Audio-Thread auch bei Songs mit Szenenwechseln: Patterns werden an Ort und Stelle kopiert, Szenen und Clips nicht mehr geklont, Statuszeilen schreiben in ihren vorhandenen Puffer, die Automations-Merkliste behält ihren Speicher
+- Abgleich mit dem MIDI-Export: Die drei Beispielsongs spielen im Plug-in Note für Note wie in der exportierten MIDI-Datei
+- Korrektur, auch in der Standalone-App: Ratchets teilen jetzt den Step so, wie er mit Swing tatsächlich dauert, statt die ungeswingte Länge. Bisher konnten Ratchets auf langen Swing-Steps zu früh enden und auf kurzen über den Step hinausragen; der MIDI-Export rechnete schon immer so. Gefunden hat das der neue Abgleich
+
 ### v2.0, Etappe 1 – Klaus hält die Luft an
 
 - Kein Speicher mehr im Audio-Thread: Step-Engine und Transport bekommen Varianten, die in vorab reservierte Puffer schreiben (`update_into`, `drain_outputs_into`); die Zufallsrichtung wählt ihren Step ohne Zwischenliste; nach einem Stopp behält die Engine ihre Puffer; Sprünge spulen in 50-ms-Häppchen vor; Sortieren und Zusammenführen der Ereignisse kommen ohne Hilfsspeicher aus

@@ -19,3 +19,5 @@ nice-plug = { version = "0.4.2", default-features = false }
 [dev-dependencies]
 # Ein echter CLAP-Host für den Test, der die gebaute .clap-Datei lädt.
 clack-host = "0.2.0"
+clack-extensions = { version = "0.2.0", features = ["clack-host", "state"] }
+serde_json.workspace = true

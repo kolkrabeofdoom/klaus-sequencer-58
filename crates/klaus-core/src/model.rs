@@ -341,7 +341,7 @@ impl TrigCondition {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct Step {
     pub state: StepState,
     pub notes: Vec<NoteEvent>,
@@ -350,6 +350,28 @@ pub struct Step {
     /// Optionale A:B-Bedingung; fehlt in Projekten vor Format 9.
     #[serde(default)]
     pub condition: Option<TrigCondition>,
+}
+
+impl Clone for Step {
+    fn clone(&self) -> Self {
+        Self {
+            state: self.state,
+            notes: self.notes.clone(),
+            probability: self.probability,
+            ratchets: self.ratchets,
+            condition: self.condition,
+        }
+    }
+
+    /// Übernimmt einen Step und behält dabei den Notenpuffer: Beim
+    /// Szenenwechsel im Plug-in fordert das keinen Speicher an.
+    fn clone_from(&mut self, source: &Self) {
+        self.state = source.state;
+        self.notes.clone_from(&source.notes);
+        self.probability = source.probability;
+        self.ratchets = source.ratchets;
+        self.condition = source.condition;
+    }
 }
 
 impl Step {
@@ -1942,12 +1964,13 @@ impl Project {
         let scene = self
             .scenes
             .get(scene_index)
-            .ok_or_else(|| "Unbekannte Szene".to_owned())?
-            .clone();
+            .ok_or_else(|| "Unbekannte Szene".to_owned())?;
         if scene.pattern_by_chain.len() != self.chains.len() {
             return Err("Szene hat nicht die erwartete Kettenanzahl".to_owned());
         }
-        for (chain_index, pattern_index) in scene.pattern_by_chain.into_iter().enumerate() {
+        // Über Indizes statt über eine Kopie der Szene: kein Speicher nötig.
+        for chain_index in 0..self.chains.len() {
+            let pattern_index = self.scenes[scene_index].pattern_by_chain[chain_index];
             self.apply_chain_pattern(chain_index, pattern_index)?;
         }
         self.active_scene = Some(scene_index);
@@ -1996,25 +2019,32 @@ impl Project {
         let chain = self
             .chains
             .get(chain_index)
-            .ok_or_else(|| "Unbekannte Kette".to_owned())?
-            .clone();
+            .ok_or_else(|| "Unbekannte Kette".to_owned())?;
         let pattern = self
             .patterns
             .get(pattern_index)
-            .ok_or_else(|| "Unbekanntes Pattern".to_owned())?
-            .clone();
+            .ok_or_else(|| "Unbekanntes Pattern".to_owned())?;
         if pattern.chain_id != chain.id || pattern.lane_steps.len() != chain.lane_ids.len() {
             return Err("Pattern gehört nicht zu dieser Kette".to_owned());
         }
-        for (lane_id, steps) in chain.lane_ids.iter().zip(pattern.lane_steps) {
-            if steps.len() != STEPS_PER_LANE {
-                return Err("Pattern enthält eine ungültige Step-Anzahl".to_owned());
-            }
-            let lane = self
-                .lanes
-                .get_mut(*lane_id)
-                .ok_or_else(|| "Pattern verweist auf eine unbekannte Reihe".to_owned())?;
-            lane.steps = steps;
+        if pattern
+            .lane_steps
+            .iter()
+            .any(|steps| steps.len() != STEPS_PER_LANE)
+        {
+            return Err("Pattern enthält eine ungültige Step-Anzahl".to_owned());
+        }
+        if chain
+            .lane_ids
+            .iter()
+            .any(|lane_id| *lane_id >= self.lanes.len())
+        {
+            return Err("Pattern verweist auf eine unbekannte Reihe".to_owned());
+        }
+        // Steps an Ort und Stelle überschreiben statt neu anlegen: Szenen-
+        // wechsel im Audio-Thread des Plug-ins fordern so keinen Speicher an.
+        for (lane_id, steps) in chain.lane_ids.iter().zip(&pattern.lane_steps) {
+            self.lanes[*lane_id].steps.clone_from(steps);
         }
         self.active_pattern_by_chain[chain_index] = pattern_index;
         Ok(())
@@ -2029,16 +2059,13 @@ impl Project {
             .active_pattern_by_chain
             .get(chain_index)
             .ok_or_else(|| "Kette hat kein aktives Pattern".to_owned())?;
-        let lane_steps: Vec<Vec<Step>> = chain
+        if chain
             .lane_ids
             .iter()
-            .map(|lane_id| {
-                self.lanes
-                    .get(*lane_id)
-                    .map(|lane| lane.steps.clone())
-                    .ok_or_else(|| "Kette verweist auf eine unbekannte Reihe".to_owned())
-            })
-            .collect::<Result<_, _>>()?;
+            .any(|lane_id| *lane_id >= self.lanes.len())
+        {
+            return Err("Kette verweist auf eine unbekannte Reihe".to_owned());
+        }
         let pattern = self
             .patterns
             .get_mut(pattern_index)
@@ -2046,7 +2073,13 @@ impl Project {
         if pattern.chain_id != chain.id {
             return Err("Aktives Pattern gehört nicht zu dieser Kette".to_owned());
         }
-        pattern.lane_steps = lane_steps;
+        // Puffer des Patterns weiterverwenden, siehe `apply_chain_pattern`.
+        pattern
+            .lane_steps
+            .resize_with(chain.lane_ids.len(), Vec::new);
+        for (steps, lane_id) in pattern.lane_steps.iter_mut().zip(&chain.lane_ids) {
+            steps.clone_from(&self.lanes[*lane_id].steps);
+        }
         Ok(())
     }
 

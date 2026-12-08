@@ -14,20 +14,28 @@ use nice_plug::prelude::*;
 use klaus_core::model::Project;
 
 pub mod player;
+pub mod store;
 
 use player::{Block, OutEvent, Player};
+use store::{ProjectStore, start_project};
 
 pub struct Klaus {
     params: Arc<KlausParams>,
-    player: Player,
+    /// Hinter einer Box, damit ein neu geladenes Projekt per Zeigertausch
+    /// übernommen werden kann.
+    player: Box<Player>,
     /// Vorab reservierte Puffer, damit der Audio-Thread nicht allokiert.
     generated: Vec<OutEvent>,
     merged: Vec<PluginNoteEvent<Self>>,
 }
 
-/// Noch keine Host-Parameter; die kommen mit v2.0.
-#[derive(Params, Default)]
-struct KlausParams {}
+/// Noch keine Host-Parameter; die kommen mit v2.0. Das Projekt reist als
+/// Text im DAW-Projekt mit.
+#[derive(Params)]
+pub struct KlausParams {
+    #[persist = "project"]
+    pub project: ProjectStore,
+}
 
 /// Das Projekt, mit dem das Plug-in startet: die Demo-Szene, nicht der
 /// Demo-Song, damit Klaus sein Pattern loopt.
@@ -39,9 +47,12 @@ pub fn demo_project() -> Project {
 
 impl Default for Klaus {
     fn default() -> Self {
+        let project = start_project();
         Self {
-            params: Arc::new(KlausParams::default()),
-            player: Player::new(demo_project()),
+            params: Arc::new(KlausParams {
+                project: ProjectStore::with_project(&project),
+            }),
+            player: Box::new(Player::new(project)),
             generated: Vec::with_capacity(1024),
             merged: Vec::with_capacity(2048),
         }
@@ -131,6 +142,19 @@ impl Plugin for Klaus {
         };
 
         self.generated.clear();
+        // Hat die DAW einen gespeicherten Zustand geladen, wartet ein neuer
+        // Player: Noten des alten beenden, dann tauschen.
+        if let Some(mut fresh) = self.params.project.take_pending() {
+            self.player.process(
+                &Block {
+                    playing: false,
+                    ..block
+                },
+                &mut self.generated,
+            );
+            std::mem::swap(&mut self.player, &mut fresh);
+            self.params.project.retire(fresh);
+        }
         self.player.process(&block, &mut self.generated);
 
         // Eingehende und eigene Ereignisse zeitlich sortiert zusammenführen;

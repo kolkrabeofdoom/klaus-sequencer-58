@@ -3,7 +3,7 @@
 //! Ohne Uhr und ohne Ports: Der Sequencer-Thread der Standalone-App rechnet
 //! die Versätze in Zeitpunkte um, das Plug-in in Sample-Positionen.
 
-use crate::engine::{StepTrigger, division_seconds, step_fires};
+use crate::engine::{StepTrigger, step_fires};
 use crate::midi_message::{note_off, note_on};
 use crate::model::{LaneKind, Project, StepState};
 use crate::transport::Transport;
@@ -47,7 +47,9 @@ pub fn step_messages(
         return;
     };
     let channel = chain.route.channel.clamp(1, 16);
-    let step_seconds = division_seconds(project.bpm, chain.division);
+    // Ratchets teilen den Step so, wie er mit Swing tatsächlich dauert;
+    // genauso rechnet der MIDI-Export.
+    let step_seconds = trigger.duration_seconds;
     let ratchets = step.ratchets.clamp(1, 8);
     let slice_seconds = step_seconds / f64::from(ratchets);
     for ratchet in 0..ratchets {

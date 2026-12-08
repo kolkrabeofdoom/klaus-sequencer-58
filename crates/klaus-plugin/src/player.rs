@@ -53,6 +53,9 @@ impl OutEvent {
 pub struct Player {
     pub project: Project,
     pub transport: Transport,
+    /// Mit Song-Clips spielt Klaus den Song ab Takt 1 der DAW, sonst loopt er
+    /// die aktive Szene.
+    song_mode: bool,
     /// Wo die DAW am nächsten Blockanfang stehen müsste; `None`, solange sie steht.
     expected_beats: Option<f64>,
     /// Samples seit dem letzten Neuansetzen.
@@ -69,6 +72,7 @@ impl Player {
         // Im Plug-in gibt die DAW den Takt; eigene Clock und Follower ergeben keinen Sinn.
         project.midi_clock_mode = MidiClockMode::Internal;
         Self {
+            song_mode: !project.song_clips.is_empty() && project.song_length_pulses() > 0,
             project,
             transport: Transport::default(),
             expected_beats: None,
@@ -78,6 +82,10 @@ impl Player {
             triggers: Vec::with_capacity(64),
             outputs: Vec::with_capacity(64),
         }
+    }
+
+    pub fn song_mode(&self) -> bool {
+        self.song_mode
     }
 
     pub fn is_playing(&self) -> bool {
@@ -242,9 +250,17 @@ impl Player {
     }
 
     /// Setzt die Engine still auf `seconds` nach Songbeginn.
+    ///
+    /// Gespielt wird immer vom Anfang an, nur ohne Ton: So stehen Szenen,
+    /// Clips, Takes und Zufallsfolgen genau dort, wo sie beim Durchspielen
+    /// stünden.
     fn locate(&mut self, seconds: f64) {
-        self.transport.stop_transport(&mut self.project);
-        self.transport.engine.start();
+        if self.song_mode {
+            self.transport.start_song_playback(&mut self.project);
+        } else {
+            self.transport.stop_transport(&mut self.project);
+            self.transport.engine.start();
+        }
         // Liegt die Position genau auf dem Anfang, spielt der erste Step im
         // ersten Block. Sonst wird bis kurz davor vorgespult, ohne zu klingen;
         // ein Step genau auf der Zielposition kommt dann im ersten Block.
