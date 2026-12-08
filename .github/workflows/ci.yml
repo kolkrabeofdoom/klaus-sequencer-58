@@ -55,6 +55,9 @@ jobs:
       - name: Build release executable
         run: cargo build --release --locked
 
+      - name: Build CLAP plug-in for the installer
+        run: cargo build --release --locked -p klaus-plugin
+
       - name: Stage executable
         shell: pwsh
         run: Copy-Item target/release/klaus-sequencer-58.exe KLAUS-Sequencer-58-Windows-x64.exe
@@ -188,7 +191,7 @@ jobs:
     # aus release-notes/.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    needs: windows-build
+    needs: [windows-build, clap-plugin]
     permissions:
       contents: write
       # Für die Build-Attestation: OIDC-Token und Schreibrecht auf Attestations.
@@ -208,6 +211,11 @@ jobs:
         with:
           name: KLAUS-Sequencer-58-Setup
 
+      - name: Download CLAP plug-in
+        uses: actions/download-artifact@v5
+        with:
+          name: KLAUS-Sequencer-58-CLAP-Windows-x64
+
       - name: Name executable after the version
         env:
           TAG: ${{ github.ref_name }}
@@ -224,6 +232,7 @@ jobs:
           fi
           mv KLAUS-Sequencer-58-Windows-x64.exe "KLAUS-Sequencer-58-${TAG}.exe"
           mv KLAUS-Sequencer-58-Setup.exe "KLAUS-Sequencer-58-Setup-${TAG}.exe"
+          mv KLAUS-Sequencer-58.clap "KLAUS-Sequencer-58-${TAG}.clap"
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
@@ -231,6 +240,7 @@ jobs:
           subject-path: |
             KLAUS-Sequencer-58-${{ github.ref_name }}.exe
             KLAUS-Sequencer-58-Setup-${{ github.ref_name }}.exe
+            KLAUS-Sequencer-58-${{ github.ref_name }}.clap
 
       - name: Create release
         env:
@@ -241,17 +251,18 @@ jobs:
           notes="release-notes/${TAG}.md"
           exe="KLAUS-Sequencer-58-${TAG}.exe"
           setup="KLAUS-Sequencer-58-Setup-${TAG}.exe"
+          clap="KLAUS-Sequencer-58-${TAG}.clap"
           sha() { sha256sum "$1" | cut -d' ' -f1 | tr 'a-f' 'A-F'; }
-          sed -e "s/__SHA_SETUP__/$(sha "$setup")/g" -e "s/__SHA__/$(sha "$exe")/g" "$notes" > notes.md
+          sed -e "s/__SHA_SETUP__/$(sha "$setup")/g" -e "s/__SHA_CLAP__/$(sha "$clap")/g" -e "s/__SHA__/$(sha "$exe")/g" "$notes" > notes.md
           headline=$(sed -n 's/^## //p' "$notes" | head -n 1)
           title="K.L.A.U.S. Sequencer 58 ${TAG} – ${headline}"
           # Wurde der Tag über die GitHub-Weboberfläche angelegt, gibt es das
           # Release schon: dann ergänzen statt neu anlegen.
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release edit "$TAG" --title "$title" --notes-file notes.md
-            gh release upload "$TAG" "$setup" "$exe" --clobber
+            gh release upload "$TAG" "$setup" "$exe" "$clap" --clobber
           else
-            gh release create "$TAG" "$setup" "$exe" \
+            gh release create "$TAG" "$setup" "$exe" "$clap" \
               --title "$title" \
               --notes-file notes.md \
               --verify-tag

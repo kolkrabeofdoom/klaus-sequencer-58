@@ -18,10 +18,13 @@ use klaus_core::model::{LANE_COUNT, Project};
 use klaus_core::persistence::project_from_json;
 use klaus_ui::host::{ClockReport, Engine, Host, HostEvent, Port};
 
+use nice_plug::context::gui::GuiContext;
+
+use crate::KlausParams;
 use crate::store::ProjectStore;
 
 /// Was der Audio-Thread nach jedem Block für die Anzeige meldet.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Feedback {
     pub playing: bool,
     pub lane_positions: [usize; LANE_COUNT],
@@ -29,6 +32,10 @@ pub struct Feedback {
     /// Gerade aktive und vorgemerkte Szene im Audio-Thread.
     pub active_scene: Option<usize>,
     pub queued_scene: Option<usize>,
+    /// Die DAW steht, Klaus spielt mit eigenem Takt.
+    pub free_running: bool,
+    /// Tempo, in dem Klaus gerade spielt.
+    pub tempo: f32,
 }
 
 impl Feedback {
@@ -39,6 +46,8 @@ impl Feedback {
             lane_active: engine.lane_active,
             active_scene: None,
             queued_scene: None,
+            free_running: false,
+            tempo: 0.0,
         }
     }
 }
@@ -149,10 +158,20 @@ impl Bridge {
     }
 }
 
+/// Zugriff des Fensters auf den DAW-Regler „Frei laufen“: Er gehört der
+/// DAW, also stellt das Fenster ihn über deren Parameter-Weg.
+pub struct FreeRunControl {
+    pub gui: GuiContext,
+    pub params: Arc<KlausParams>,
+}
+
 /// Der Host der Oberfläche im Plug-in: keine eigenen Ports, kein eigener
 /// Takt, das Projekt kommt aus dem DAW-Projekt.
 pub struct PluginHost {
     bridge: Arc<Bridge>,
+    free_run: Option<FreeRunControl>,
+    /// Zuletzt gemeldete Statuszeile; nur Änderungen gehen an die Oberfläche.
+    status: String,
     /// Was zuletzt an den Audio-Thread ging; daran erkennt der Host Änderungen.
     last_sent: Project,
     /// Stand des DAW-Zustands, den die Oberfläche zuletzt übernommen hat.
@@ -161,12 +180,18 @@ pub struct PluginHost {
 
 impl PluginHost {
     pub fn new(bridge: Arc<Bridge>) -> Self {
+        Self::with_free_run(bridge, None)
+    }
+
+    pub fn with_free_run(bridge: Arc<Bridge>, free_run: Option<FreeRunControl>) -> Self {
         // Was bei geschlossenem Fenster gespielt wurde, gehört nicht in die Aufnahme.
         while bridge.input.pop().is_some() {}
         let seen_generation = bridge.store.generation();
         let last_sent = project_from_json(&bridge.store.json()).unwrap_or_else(|_| Project::demo());
         Self {
             bridge,
+            free_run,
+            status: String::new(),
             last_sent,
             seen_generation,
         }
@@ -194,6 +219,21 @@ impl Host for PluginHost {
                 len: 3,
             })
         })
+    }
+
+    fn free_run(&self) -> Option<bool> {
+        self.free_run
+            .as_ref()
+            .map(|control| control.params.free_run.value())
+    }
+
+    fn set_free_run(&mut self, on: bool) {
+        if let Some(control) = &self.free_run {
+            let setter = control.gui.param_setter();
+            setter.begin_set_parameter(&control.params.free_run);
+            setter.set_parameter(&control.params.free_run, on);
+            setter.end_set_parameter(&control.params.free_run);
+        }
     }
 
     fn request_scene(&mut self, scene_index: usize) -> bool {
@@ -240,7 +280,19 @@ impl Host for PluginHost {
         engine.transport.engine.playing = feedback.playing;
         engine.transport.engine.lane_positions = feedback.lane_positions;
         engine.transport.engine.lane_active = feedback.lane_active;
-        ClockReport::default()
+        let status = if feedback.free_running {
+            format!("LÄUFT FREI · {:.1} BPM", feedback.tempo)
+        } else if feedback.playing {
+            format!("IM TAKT DER DAW · {:.1} BPM", feedback.tempo)
+        } else {
+            "IM TAKT DER DAW · WARTET".to_owned()
+        };
+        let changed = status != self.status;
+        self.status = status;
+        ClockReport {
+            status: changed.then(|| self.status.clone()),
+            last_external_clock: None,
+        }
     }
 
     fn end_frame(&mut self, engine: Engine<'_>) {

@@ -41,6 +41,8 @@ pub struct Klaus {
     arp: ArpRunner,
     /// Zuletzt gesehener Wert des Szenen-Parameters; nur Änderungen starten.
     last_scene_param: i32,
+    /// Zuletzt von der DAW gemeldetes Tempo, für „Frei laufen“.
+    last_tempo: Option<f64>,
 }
 
 /// Was die DAW automatisieren kann, dazu das Projekt, das als Text im
@@ -56,6 +58,9 @@ pub struct KlausParams {
     /// Halbtöne für alle Melodie-Reihen.
     #[id = "transpose"]
     pub transpose: IntParam,
+    /// Steht die DAW, spielt Klaus im zuletzt gemeldeten Tempo weiter.
+    #[id = "free_run"]
+    pub free_run: BoolParam,
     /// Reihen 1 bis 8 stummschalten.
     #[nested(array, group = "Stumm")]
     pub mutes: [MuteParam; LANE_COUNT],
@@ -93,6 +98,7 @@ impl KlausParams {
                 })),
             transpose: IntParam::new("Transposition", 0, IntRange::Linear { min: -24, max: 24 })
                 .with_unit(" HT"),
+            free_run: BoolParam::new("Frei laufen", false),
             mutes: Default::default(),
         }
     }
@@ -121,6 +127,7 @@ impl Default for Klaus {
             inputs: Vec::with_capacity(1024),
             arp: ArpRunner::default(),
             last_scene_param: 0,
+            last_tempo: None,
         }
     }
 }
@@ -197,7 +204,11 @@ impl Plugin for Klaus {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        editor::create(self.editor_state.clone(), self.bridge.clone())
+        editor::create(
+            self.editor_state.clone(),
+            self.bridge.clone(),
+            self.params.clone(),
+        )
     }
 
     fn process(
@@ -207,13 +218,31 @@ impl Plugin for Klaus {
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         let transport = context.transport();
-        let block = Block {
-            playing: transport.playing,
-            tempo: transport.tempo,
-            pos_beats: transport.pos_beats(),
-            loop_beats: transport.loop_range_beats(),
-            samples: buffer.samples() as u32,
-            sample_rate: f64::from(transport.sample_rate),
+        if transport.tempo.is_some() {
+            self.last_tempo = transport.tempo;
+        }
+        // „Frei laufen“: Steht die DAW, zählt Klaus selbst weiter. Startet
+        // sie wieder, meldet sie eine andere Position, und der Player setzt
+        // sich still darauf.
+        let free_running = !transport.playing && self.params.free_run.value();
+        let block = if free_running {
+            Block {
+                playing: true,
+                tempo: self.last_tempo,
+                pos_beats: None,
+                loop_beats: None,
+                samples: buffer.samples() as u32,
+                sample_rate: f64::from(transport.sample_rate),
+            }
+        } else {
+            Block {
+                playing: transport.playing,
+                tempo: transport.tempo,
+                pos_beats: transport.pos_beats(),
+                loop_beats: transport.loop_range_beats(),
+                samples: buffer.samples() as u32,
+                sample_rate: f64::from(transport.sample_rate),
+            }
         };
 
         self.generated.clear();
@@ -339,6 +368,8 @@ impl Plugin for Klaus {
             )
         });
         self.bridge.publish(Feedback {
+            free_running,
+            tempo: self.player.project.bpm,
             active_scene: self.player.project.active_scene,
             queued_scene: self.player.transport.queued_scene,
             ..Feedback::from_engine(self.player.engine_view())

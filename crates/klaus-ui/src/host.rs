@@ -70,6 +70,14 @@ pub trait Host: Send {
         false
     }
 
+    /// „Frei laufen“: Spielt Klaus weiter, wenn der Takt von außen steht?
+    /// `None`, wenn es die Einstellung bei diesem Host nicht gibt.
+    fn free_run(&self) -> Option<bool> {
+        None
+    }
+
+    fn set_free_run(&mut self, _on: bool) {}
+
     /// Fragt die verfügbaren Ports neu ab; die Antwort kommt als [`HostEvent::Ports`].
     fn refresh_ports(&mut self, port: Port);
     fn connect(&mut self, port: Port, name: String);
