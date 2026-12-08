@@ -5,6 +5,15 @@
 - Plug-in-Konzept in `docs/konzept-plugin.md`: CLAP zuerst, VST3 danach, nice-plug als Framework, Timing im Host-Takt, Workspace-Umbau als Vorstufe
 - Fahrplan um v1.2 (Umbau), v2.0 (CLAP-Plug-in) und v2.1 (VST3) ergänzt
 
+### v2.0, Etappe 4 – Klaus spielt live mit
+
+- Szenen live im Plug-in: Ein Klick in der Szenenleiste startet die Szene im Audio-Thread, sofort bei stehender DAW, sonst an der nächsten Grenze nach der Szenen-Quantisierung des Projekts, genau im Takt der DAW. Das Fenster zieht Szenenwechsel nach, auch die aus einem laufenden Song
+- Automatisierbare Regler für die DAW: „Szene“ (0 = nichts tun, 1 bis 32 startet die Szene), „Transposition“ (±24 Halbtöne für Melodie-Reihen) und „Stumm“ für jede der acht Reihen. Stummschalten und Transponieren ändern das Projekt nicht, An und Aus einer Note bleiben auch beim Umschalten während einer Note zusammen
+- Noten vom Eingang der DAW erreichen das offene Fenster: Akkordeingabe, Step-Aufnahme und quantisierte Live-Aufnahme funktionieren im Plug-in. MIDI-Thru der Oberfläche ist dort aus, weil die DAW den Eingang ohnehin durchreicht
+- Auch dabei kein Speicher im Audio-Thread; ein Test startet im Wechsel Szenen, schaltet Reihen stumm und transponiert
+- clap-validator prüft jetzt auch die Parameter; der Szenen-Regler versteht „-“ als Eingabe
+- Noch offen: Arpeggiator aus dem Noten-Eingang. Der Arp hält seine Noten heute in Mengen und Maps, die beim Spielen Speicher anfordern; er wird für den Audio-Thread umgebaut
+
 ### v2.0, Etappe 3 – Klaus zeigt Gesicht
 
 - Das Plug-in hat ein Fenster: die gewohnte K.L.A.U.S.-Oberfläche über nice-plug-egui (egui 0.37, dieselbe Version wie die App). Ports, MIDI-Clock, MIDI-Leiste und Transportknöpfe sind im Plug-in ausgeblendet; oben steht stattdessen, ob die DAW gerade spielt

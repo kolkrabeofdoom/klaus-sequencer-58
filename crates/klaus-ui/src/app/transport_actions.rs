@@ -66,6 +66,9 @@ impl KlausApp {
     }
 
     pub(super) fn request_scene(&mut self, scene_index: usize) {
+        if self.host.request_scene(scene_index) {
+            return;
+        }
         self.transport.request_scene(&mut self.project, scene_index);
         self.flush_transport();
     }

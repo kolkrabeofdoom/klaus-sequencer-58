@@ -8,11 +8,12 @@
 //! gibt das alte Projekt über eine Warteschlange zum Aufräumen zurück. Zurück
 //! kommen nur Lauflichter und der Wiedergabestatus.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crossbeam_queue::ArrayQueue;
 use klaus_core::engine::PreviewEngine;
+use klaus_core::midi_message::MidiInputMessage;
 use klaus_core::model::{LANE_COUNT, Project};
 use klaus_core::persistence::project_from_json;
 use klaus_ui::host::{ClockReport, Engine, Host, HostEvent, Port};
@@ -25,6 +26,9 @@ pub struct Feedback {
     pub playing: bool,
     pub lane_positions: [usize; LANE_COUNT],
     pub lane_active: [bool; LANE_COUNT],
+    /// Gerade aktive und vorgemerkte Szene im Audio-Thread.
+    pub active_scene: Option<usize>,
+    pub queued_scene: Option<usize>,
 }
 
 impl Feedback {
@@ -33,18 +37,28 @@ impl Feedback {
             playing: engine.playing,
             lane_positions: engine.lane_positions,
             lane_active: engine.lane_active,
+            active_scene: None,
+            queued_scene: None,
         }
     }
 }
 
+/// Kein Szenenwunsch offen.
+const NO_SCENE: usize = usize::MAX;
+
 /// Platz für kurze Nachrichten aus der Oberfläche (Vorhören, Programmwechsel).
 const LIVE_CAPACITY: usize = 256;
+/// Platz für Noten vom Eingang, bis das Fenster sie abholt.
+const INPUT_CAPACITY: usize = 256;
 
 pub struct Bridge {
     pub store: ProjectStore,
     edited: Mutex<Option<Project>>,
     retired: ArrayQueue<Project>,
     live: ArrayQueue<([u8; 3], u8)>,
+    /// Noten vom Noten-Eingang der DAW für Aufnahme und Akkordeingabe im Fenster.
+    input: ArrayQueue<[u8; 3]>,
+    scene_request: AtomicUsize,
     panic: AtomicBool,
     release: AtomicBool,
     feedback: Mutex<Feedback>,
@@ -57,6 +71,8 @@ impl Bridge {
             edited: Mutex::new(None),
             retired: ArrayQueue::new(4),
             live: ArrayQueue::new(LIVE_CAPACITY),
+            input: ArrayQueue::new(INPUT_CAPACITY),
+            scene_request: AtomicUsize::new(NO_SCENE),
             panic: AtomicBool::new(false),
             release: AtomicBool::new(false),
             feedback: Mutex::new(Feedback::default()),
@@ -78,6 +94,19 @@ impl Bridge {
 
     pub fn take_live(&self) -> Option<([u8; 3], u8)> {
         self.live.pop()
+    }
+
+    pub fn take_scene_request(&self) -> Option<usize> {
+        match self.scene_request.swap(NO_SCENE, Ordering::AcqRel) {
+            NO_SCENE => None,
+            index => Some(index),
+        }
+    }
+
+    /// Eine Note vom Eingang fürs Fenster; ist die Warteschlange voll (das
+    /// Fenster ist zu), fällt sie weg.
+    pub fn push_input(&self, data: [u8; 3]) {
+        let _ = self.input.push(data);
     }
 
     pub fn take_panic(&self) -> bool {
@@ -117,6 +146,8 @@ pub struct PluginHost {
 
 impl PluginHost {
     pub fn new(bridge: Arc<Bridge>) -> Self {
+        // Was bei geschlossenem Fenster gespielt wurde, gehört nicht in die Aufnahme.
+        while bridge.input.pop().is_some() {}
         let seen_generation = bridge.store.generation();
         let last_sent = project_from_json(&bridge.store.json()).unwrap_or_else(|_| Project::demo());
         Self {
@@ -141,7 +172,20 @@ impl Host for PluginHost {
     fn disconnect(&mut self, _port: Port) {}
 
     fn poll_event(&mut self) -> Option<HostEvent> {
-        None
+        self.bridge.input.pop().map(|data| {
+            HostEvent::Input(MidiInputMessage {
+                timestamp_micros: 0,
+                data,
+                len: 3,
+            })
+        })
+    }
+
+    fn request_scene(&mut self, scene_index: usize) -> bool {
+        self.bridge
+            .scene_request
+            .store(scene_index, Ordering::Release);
+        true
     }
 
     fn send(&mut self, data: [u8; 3], len: u8) {
@@ -168,6 +212,16 @@ impl Host for PluginHost {
             }
         }
         let feedback = self.bridge.feedback();
+        // Szenenwechsel im Audio-Thread (gestartet, vorgemerkt oder vom Song)
+        // auch in der Fensterkopie nachziehen, ohne ihn als Bearbeitung
+        // zurückzuschicken.
+        if let Some(scene) = feedback.active_scene
+            && engine.project.active_scene != Some(scene)
+            && engine.project.apply_scene(scene).is_ok()
+        {
+            self.last_sent = engine.project.clone();
+        }
+        engine.transport.queued_scene = feedback.queued_scene;
         engine.transport.engine.playing = feedback.playing;
         engine.transport.engine.lane_positions = feedback.lane_positions;
         engine.transport.engine.lane_active = feedback.lane_active;
@@ -262,6 +316,52 @@ mod tests {
             "Zeichnen allein ändert nichts"
         );
         drop(app);
+    }
+
+    #[test]
+    fn scenes_and_input_notes_travel_between_window_and_audio() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../installer/beispiele/Kosmische Kadenz.klaus58");
+        let project = klaus_core::persistence::load_project(&path).unwrap();
+        let bridge = Bridge::new(ProjectStore::with_project(&project));
+        let mut host = PluginHost::new(bridge.clone());
+        let mut project = host.hosted_project().unwrap();
+        let mut transport = Transport::default();
+        let mut arp = Arpeggiator::default();
+
+        // Klick in der Szenenleiste: Der Audio-Thread übernimmt.
+        assert!(host.request_scene(2));
+        assert_eq!(bridge.take_scene_request(), Some(2));
+        assert_eq!(bridge.take_scene_request(), None);
+
+        // Der Audio-Thread meldet die gestartete Szene; das Fenster zieht nach,
+        // ohne das als eigene Bearbeitung zurückzuschicken.
+        bridge.publish(Feedback {
+            active_scene: Some(2),
+            ..Feedback::default()
+        });
+        host.begin_frame(Engine {
+            project: &mut project,
+            transport: &mut transport,
+            arp: &mut arp,
+        });
+        assert_eq!(project.active_scene, Some(2));
+        host.end_frame(Engine {
+            project: &mut project,
+            transport: &mut transport,
+            arp: &mut arp,
+        });
+        assert!(bridge.take_edited().is_none());
+
+        // Noten vom Eingang kommen als Eingangsereignis im Fenster an.
+        bridge.push_input([0x90, 60, 100]);
+        match host.poll_event() {
+            Some(klaus_ui::host::HostEvent::Input(message)) => {
+                assert_eq!(message.data, [0x90, 60, 100]);
+            }
+            other => panic!("erwartet Eingang, bekam {other:?}"),
+        }
+        assert!(host.poll_event().is_none());
     }
 
     #[test]
