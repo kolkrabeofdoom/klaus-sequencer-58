@@ -8,20 +8,22 @@ Ein touchorientierter, polyphoner MIDI-Stepsequencer für Windows – gebaut in 
 > „Warum nur einen? Alle brauchen zwei 303s.“  
 > — Klaus, vermutlich während einer völlig sachlichen Budgetbesprechung
 
-[![Version](https://img.shields.io/badge/version-1.1.0-orange)](https://github.com/kolkrabeofdoom/klaus-sequencer-58/releases)
+[![Version](https://img.shields.io/badge/version-2.0.0-orange)](https://github.com/kolkrabeofdoom/klaus-sequencer-58/releases)
 [![Rust](https://img.shields.io/badge/Rust-1.95%2B-cyan)](https://www.rust-lang.org/)
 [![Plattform](https://img.shields.io/badge/platform-Windows-57d2d2)](#systemanforderungen)
 [![Lizenz](https://img.shields.io/badge/license-AGPL--3.0--or--later-9d69e3)](#lizenz)
-[![Status](https://img.shields.io/badge/status-1.0-acidgreen)](#projektstatus)
+[![Status](https://img.shields.io/badge/status-2.0-acidgreen)](#projektstatus)
 
 ## Inhalt
 
 - [Was ist K.L.A.U.S.?](#was-ist-klaus)
 - [Projektstatus](#projektstatus)
+- [Neu in v2.0](#neu-in-v20)
 - [Neu in v1.1](#neu-in-v11)
 - [Neu in v1.0](#neu-in-v10)
 - [Neu in v0.13](#neu-in-v013)
 - [Download und Start](#download-und-start)
+- [Als Plug-in in der DAW](#als-plug-in-in-der-daw)
 - [Das Instrument](#das-instrument)
 - [Bedienkonzept](#bedienkonzept)
 - [MIDI und Live-Spiel](#midi-und-live-spiel)
@@ -47,7 +49,7 @@ K.L.A.U.S. steht für:
 
 > **K**etten-**L**ooper für **A**rpeggien und **u**nabhängige **S**teps
 
-Der Sequencer kombiniert ein unmittelbar spielbares **8×16-Step-Raster** mit polyphonen Piano-Rolls, Drum-Programmierung, verkettbaren Reihen, Live-Eingabe und einem integrierten Arpeggiator. Er ist als eigenständige Windows-Anwendung konzipiert; spätere Plug-in-Adapter werden architektonisch berücksichtigt, ohne das aktuelle Instrument vorschnell in ein Format-Karussell zu werfen.
+Der Sequencer kombiniert ein unmittelbar spielbares **8×16-Step-Raster** mit polyphonen Piano-Rolls, Drum-Programmierung, verkettbaren Reihen, Live-Eingabe und einem integrierten Arpeggiator. Er läuft als eigenständige Windows-Anwendung mit eigenen MIDI-Ports und seit v2.0 auch als CLAP-Plug-in in der DAW, mit derselben Oberfläche und demselben Kern.
 
 Die grundlegende Idee ist einfach:
 
@@ -63,7 +65,21 @@ Das Resultat soll sowohl ein **Live-Instrument** als auch ein **Kompositionssequ
 
 K.L.A.U.S. ist mit **v1.0** erwachsen geworden, zumindest so erwachsen, wie ein Sequencer mit Kaffeetasse werden kann: Er lässt sich installieren, öffnet Projekte per Doppelklick und bringt Beispiele mit. MIDI-Ein- und -Ausgabe, Transport, Ketten, Pattern, Szenen, polyphone Steps, Probability, bedingte Trigger, Ratchets, Live-Skips, Arpeggiator mit Presets, Geräteprofile für Drumcomputer, MIDI-Clock, Reihen- und Szenengenerator, Performance Capture, Composer mit Markern und CC-Automation sowie MIDI-Import und -Export sind real implementiert. Ein eigener Sequencer-Thread plant alle Noten und Clock-Pulse mit exakten Zeitpunkten. Das ist keine statische Designstudie.
 
-Gleichzeitig gilt: Auch v1.0 ist kein sicherheitskritisches Bühnenbetriebssystem für eine Marsmission. Vor einem Konzert sollte mensch das Setup mit dem eigenen MIDI-Interface und den verwendeten Instrumenten testen.
+Mit **v2.0** zieht Klaus zusätzlich ins Studio: als CLAP-Plug-in, das im Takt der DAW spielt, sein Projekt im DAW-Projekt speichert und dieselbe Oberfläche mitbringt.
+
+Gleichzeitig gilt: Auch v2.0 ist kein sicherheitskritisches Bühnenbetriebssystem für eine Marsmission. Vor einem Konzert sollte mensch das Setup mit dem eigenen MIDI-Interface und den verwendeten Instrumenten testen.
+
+## Neu in v2.0
+
+`v2.0.0` bringt Klaus in die DAW. Die Standalone-App bleibt, wie sie war; dazu kommt ein CLAP-Plug-in.
+
+- **[CLAP-Plug-in](#als-plug-in-in-der-daw):** spielt im Takt der DAW, auf das Sample genau, auch über Loops, Sprünge und Tempowechsel. Getestet in Reaper und Zrythm.
+- **Gewohnte Oberfläche:** dasselbe Fenster wie in der App, ohne Ports und Transportknöpfe, denn das macht die DAW. Änderungen wirken sofort.
+- **Projekt im DAW-Projekt:** Klaus speichert sein Projekt mit dem DAW-Projekt. Ein Song läuft ab Takt 1 der DAW mit allen Szenenwechseln, eine Szene loopt.
+- **Live:** Szenen starten im Takt, Keyboard-Noten aus der DAW spielen den Arpeggiator und landen in der Step-Aufnahme.
+- **Automation:** Regler für Szene, Transposition, Stumm je Reihe und „Frei laufen“, mit dem Klaus weiterspielt, wenn die DAW steht.
+- **Installer:** installiert das Plug-in auf Wunsch gleich mit.
+- **Unter der Haube:** egui 0.37, Kern, Oberfläche und App als getrennte Crates, ein Audio-Thread ohne Speicheranforderung, ein eigener CLAP-Test-Host und ein Abgleich jedes Beispielsongs mit dem MIDI-Export. Dabei fiel ein alter Fehler auf: Ratchets auf geswingten Steps teilen jetzt die tatsächliche Steplänge, auch in der App.
 
 ## Neu in v1.1
 
@@ -186,12 +202,13 @@ Die Oberfläche bleibt unabhängig vom Windows-Hell-/Dunkelmodus im eigenen Dark
 
 Die aktuelle Windows-Version befindet sich unter [Releases](https://github.com/kolkrabeofdoom/klaus-sequencer-58/releases). Für Linux gibt es noch keine Releases, nur CI-Builds und den eigenen Build, siehe [Unter Linux bauen](#unter-linux-bauen).
 
-Jedes Release gibt es in zwei Formen:
+Jedes Release gibt es in zwei Formen, dazu ab v2.0 das Plug-in:
 
 - **Installer** `KLAUS-Sequencer-58-Setup-vX.Y.Z.exe` (ab v1.0): installiert ohne Adminrechte nur für dich nach `%LOCALAPPDATA%\Programs\KLAUS Sequencer 58`. Er legt einen Startmenü-Eintrag an und auf Wunsch eine Desktop-Verknüpfung. Projektdateien (`.klaus58`) öffnen sich danach per Doppelklick, und Beispielprojekte landen in `Dokumente\KLAUS Sequencer 58\Beispiele`. Ein späterer Installer aktualisiert die vorhandene Installation; die Deinstallation läuft über die Windows-Einstellungen und lässt Projekte, Beispiele und Autosave stehen.
 - **Portable EXE** `KLAUS-Sequencer-58-vX.Y.Z.exe`: eine einzelne Datei, die ohne Installation von überall startet, etwa vom USB-Stick. Dateizuordnung und Startmenü gibt es dann nicht.
+- **CLAP-Plug-in** `KLAUS-Sequencer-58-vX.Y.Z.clap` (ab v2.0): für die DAW, siehe [Als Plug-in in der DAW](#als-plug-in-in-der-daw). Der Installer bringt es auf Wunsch gleich mit.
 
-Automatische CI-Builds aus Pull Requests heißen `KLAUS-Sequencer-58-Windows-x64.exe` bzw. `KLAUS-Sequencer-58-Setup.exe`.
+Automatische CI-Builds aus Pull Requests heißen `KLAUS-Sequencer-58-Windows-x64.exe`, `KLAUS-Sequencer-58-Setup.exe` bzw. `KLAUS-Sequencer-58.clap`.
 
 1. Installer oder portable EXE aus dem neuesten Release herunterladen.
 2. Anwendung starten.
@@ -207,11 +224,29 @@ K.L.A.U.S. wird bewusst ohne Codesignierung veröffentlicht. Zertifikate kosten 
 
 Ob die EXE wirklich aus diesem Repository stammt, lässt sich trotzdem prüfen:
 
-- **Prüfsumme:** Jedes Release nennt die SHA-256 von Installer und EXE. Unter Windows: `Get-FileHash .\KLAUS-Sequencer-58-Setup-vX.Y.Z.exe`
-- **Build-Attestation:** Seit v1.0 belegt GitHub kryptografisch, welcher Commit und welcher Workflow Installer und EXE gebaut haben. Mit der GitHub-CLI: `gh attestation verify .\KLAUS-Sequencer-58-Setup-vX.Y.Z.exe -R kolkrabeofdoom/klaus-sequencer-58`
+- **Prüfsumme:** Jedes Release nennt die SHA-256 von Installer, EXE und ab v2.0 Plug-in. Unter Windows: `Get-FileHash .\KLAUS-Sequencer-58-Setup-vX.Y.Z.exe`
+- **Build-Attestation:** Seit v1.0 belegt GitHub kryptografisch, welcher Commit und welcher Workflow Installer, EXE und Plug-in gebaut haben. Mit der GitHub-CLI: `gh attestation verify .\KLAUS-Sequencer-58-Setup-vX.Y.Z.exe -R kolkrabeofdoom/klaus-sequencer-58`
 - **Selbst bauen:** Der Quellcode ist vollständig öffentlich; die EXE lässt sich lokal aus diesem Repository erzeugen (siehe [Selbst bauen](#selbst-bauen)).
 
 Klaus trägt also keinen gekauften Dienstausweis, aber eine lückenlose Herkunftsurkunde.
+
+## Als Plug-in in der DAW
+
+Das Plug-in ist ein CLAP-Plug-in mit der gewohnten K.L.A.U.S.-Oberfläche im Plug-in-Fenster. Ports, MIDI-Clock und die Transportknöpfe fehlen dort, denn das macht die DAW; alles andere lässt sich wie in der App bearbeiten und landet sofort im laufenden Plug-in und beim Speichern im DAW-Projekt. Es spielt im Takt der DAW, jede Kette auf ihrem MIDI-Kanal, und reicht eingehende Noten und das Audio unverändert durch. Hat das Projekt einen Song, spielt Klaus den Song ab Takt 1 der DAW, mit allen Szenenwechseln; sonst loopt er die aktive Szene. Jedes Release enthält die `.clap`-Datei, und der Installer bringt sie auf Wunsch mit. Bisher getestet in Reaper und Zrythm; andere CLAP-fähige DAWs wie Bitwig sollten genauso funktionieren.
+
+**Frei laufen:** Mit dem Schalter „FREI LAUFEN“ im Fenster (oder dem gleichnamigen DAW-Regler) spielt Klaus weiter, wenn die DAW steht, im zuletzt gemeldeten Tempo. Drückst du in der DAW wieder Play, übernimmt sie, und Klaus springt auf ihre Position.
+
+**Live und automatisierbar:** Szenen startest du im Plug-in-Fenster wie in der App, im Takt der DAW. Für Automation gibt es die Regler „Szene“, „Transposition“ und „Stumm“ für jede Reihe. Noten vom Keyboard landen über den Eingang der DAW in Akkordeingabe und Step-Aufnahme und spielen den Arpeggiator der gewählten Kette, auf das Sample genau und auch bei geschlossenem Fenster.
+
+**Welches Projekt?** Ein neu eingefügtes Plug-in startet mit dem Projekt, das in der Standalone-App unter Info → Plug-in → „Dieses Projekt“ gewählt ist, sonst mit der Demo-Szene. Danach gehört das Projekt zur DAW: Es wird mit dem DAW-Projekt gespeichert und beim Öffnen wieder geladen. Ein späterer Wechsel des Startprojekts ändert bereits eingefügte Plug-ins nicht.
+
+1. Am einfachsten über den Installer mit der Aufgabe „CLAP-Plug-in installieren“; für Zrythm 1.x und FL Studio am Anfang „für alle Benutzer“ wählen. Von Hand: `KLAUS-Sequencer-58.clap` nach `C:\Program Files\Common Files\CLAP` kopieren (Admin-Rechte nötig). Zrythm 1.x sucht nur dort, Reaper zusätzlich in `%LOCALAPPDATA%\Programs\Common\CLAP`.
+2. In der DAW die Plug-in-Liste neu einlesen lassen.
+3. Auf eine Instrumentenspur zuerst K.L.A.U.S., dahinter einen Synth legen, der auf allen Kanälen hört. Play drücken.
+
+Jede Kette spielt auf ihrem MIDI-Kanal. Für mehrere Instrumente leitet man die Kanäle in der DAW auf verschiedene Spuren, in Reaper etwa über MIDI-Sends mit Kanalfilter. Die Reglernamen sind deutsch, auch in einer englischen DAW.
+
+VST3 für Ableton Live und Cubase ist für v2.1 geplant.
 
 ## Das Instrument
 
@@ -607,29 +642,13 @@ Die verbindlichen visuellen Referenzen sind [`assets/klaussequencer58-character-
 | **v0.13** ✅ | Klaus liest fremde Partituren | MIDI-Import in Patterns; Exportvarianten (Spur pro Reihe, Type 0); Generator für ganze Szenen |
 | **v1.0** ✅ | Klaus geht auf Tour | Installer; Projektbrowser |
 | **v1.1** ✅ | Klaus bekommt Fingerspitzengefühl | Kompaktes Layout und UI-Größe, getestet bei 125, 150 und 200 %; Touch-Gesten: langes Drücken, Steps malen, Pinch-Zoom, Doppeltipp |
-| **v1.2** | Klaus räumt auf | egui 0.37, Workspace mit `klaus-core`, `klaus-ui` und der Standalone-App; Vorbereitung fürs Plug-in ohne sichtbare neue Funktion, erscheint zusammen mit v2.0 |
-| **v2.0** | Klaus zieht ins Studio | CLAP-Plug-in im Host-Takt mit Oberfläche, Zustand im DAW-Projekt, Host-Parametern und „Frei laufen“; getestet in Zrythm und Reaper; vorher ein Prototyp ohne Oberfläche |
+| **v1.2** ✅ | Klaus räumt auf | egui 0.37, Workspace mit `klaus-core`, `klaus-ui` und der Standalone-App; Vorbereitung fürs Plug-in ohne sichtbare neue Funktion, erscheint zusammen mit v2.0 |
+| **v2.0** ✅ | Klaus zieht ins Studio | CLAP-Plug-in im Host-Takt mit Oberfläche, Zustand im DAW-Projekt, Arpeggiator aus dem Noten-Eingang, Host-Parametern und „Frei laufen“; Installer-Option; getestet in Zrythm und Reaper |
 | **v2.1** | Klaus lernt Steinberg | VST3 für Ableton Live und Cubase |
 
 Wie das Plug-in gebaut werden soll, beschreibt das [Plug-in-Konzept](docs/konzept-plugin.md): Formate, Framework-Wahl, Timing im Host-Takt, Echtzeit-Regeln, Installation, Tests und Risiken.
 
 Die Reihenfolge ist bewusst gewählt: Ein Live-Instrument braucht zuerst verlässliches Timing, danach neue Funktionen.
-
-### Plug-in-Prototyp ausprobieren
-
-Das Plug-in ist ein CLAP-Plug-in mit der gewohnten K.L.A.U.S.-Oberfläche im Plug-in-Fenster. Ports, MIDI-Clock und die Transportknöpfe fehlen dort, denn das macht die DAW; alles andere lässt sich wie in der App bearbeiten und landet sofort im laufenden Plug-in und beim Speichern im DAW-Projekt. Es spielt im Takt der DAW, jede Kette auf ihrem MIDI-Kanal, und reicht eingehende Noten und das Audio unverändert durch. Hat das Projekt einen Song, spielt Klaus den Song ab Takt 1 der DAW, mit allen Szenenwechseln; sonst loopt er die aktive Szene. Die CI baut es bei jedem Lauf als Artefakt `KLAUS-Sequencer-58-CLAP-Windows-x64`; es ist noch kein Teil der Releases.
-
-**Frei laufen:** Mit dem Schalter „FREI LAUFEN“ im Fenster (oder dem gleichnamigen DAW-Regler) spielt Klaus weiter, wenn die DAW steht, im zuletzt gemeldeten Tempo. Drückst du in der DAW wieder Play, übernimmt sie, und Klaus springt auf ihre Position.
-
-**Live und automatisierbar:** Szenen startest du im Plug-in-Fenster wie in der App, im Takt der DAW. Für Automation gibt es die Regler „Szene“, „Transposition“ und „Stumm“ für jede Reihe. Noten vom Keyboard landen über den Eingang der DAW in Akkordeingabe und Step-Aufnahme und spielen den Arpeggiator der gewählten Kette, auf das Sample genau und auch bei geschlossenem Fenster.
-
-**Welches Projekt?** Ein neu eingefügtes Plug-in startet mit dem Projekt, das in der Standalone-App unter Info → Plug-in → „Dieses Projekt“ gewählt ist, sonst mit der Demo-Szene. Danach gehört das Projekt zur DAW: Es wird mit dem DAW-Projekt gespeichert und beim Öffnen wieder geladen. Ein späterer Wechsel des Startprojekts ändert bereits eingefügte Plug-ins nicht.
-
-1. Am einfachsten über den Installer mit der Aufgabe „CLAP-Plug-in installieren“; für Zrythm 1.x und FL Studio am Anfang „für alle Benutzer“ wählen. Von Hand: `KLAUS-Sequencer-58.clap` nach `C:\Program Files\Common Files\CLAP` kopieren (Admin-Rechte nötig). Zrythm 1.x sucht nur dort, Reaper zusätzlich in `%LOCALAPPDATA%\Programs\Common\CLAP`.
-2. In der DAW die Plug-in-Liste neu einlesen lassen.
-3. Auf eine Instrumentenspur zuerst K.L.A.U.S., dahinter einen Synth legen, der auf allen Kanälen hört. Play drücken.
-
-Zum Prüfen: Läuft das Pattern im Raster der DAW? Bleibt es beim Loopen und beim Klick ins Lineal im Raster? Gehen bei Stopp alle Noten aus? Folgt es Tempowechseln? Mit einem Song: Kommen die Szenenwechsel an den richtigen Takten, auch nach einem Sprung mitten in den Song? Und nach Speichern, Schließen und Öffnen des DAW-Projekts: Spielt Klaus dasselbe Projekt weiter?
 
 ### Stand nach Bereichen
 

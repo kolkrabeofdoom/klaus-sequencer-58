@@ -1,6 +1,8 @@
 # Changelog
 
-## Unveröffentlicht
+## 2.0.0 – Klaus zieht ins Studio (Dezember 2026)
+
+K.L.A.U.S. läuft jetzt auch als CLAP-Plug-in in der DAW, mit derselben Oberfläche, im Takt der DAW und mit seinem Projekt im DAW-Projekt. Die Standalone-App bleibt, wie sie war; der Umbau v1.2 erscheint mit diesem Release. Die Etappen im Einzelnen:
 
 - Plug-in-Konzept in `docs/konzept-plugin.md`: CLAP zuerst, VST3 danach, nice-plug als Framework, Timing im Host-Takt, Workspace-Umbau als Vorstufe
 - Fahrplan um v1.2 (Umbau), v2.0 (CLAP-Plug-in) und v2.1 (VST3) ergänzt

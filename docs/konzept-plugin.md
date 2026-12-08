@@ -151,9 +151,9 @@ Die Dateien bleiben unsigniert und bekommen wie Installer und EXE eine Prüfsumm
 
 | Version | Name | Inhalt | fertig, wenn … |
 |---|---|---|---|
-| **v1.2** (kein eigenes Release) | Klaus räumt auf | egui/eframe 0.32 → 0.37; Workspace mit `klaus-core`, `klaus-ui`, `klaus-app`; Host-Interface für die UI | Standalone-App läuft unverändert, alle Tests grün, CI baut den Workspace |
-| **v2.0-Prototyp** | Klaus hört zu | minimales CLAP-Plug-in: Engine im Host-Takt, ein Noten-Ausgang, noch ohne Oberfläche, mit Test-Host und clap-validator in der CI | eine Demo-Szene spielt in Zrythm sample-genau mit, auch über Loop und Sprünge; Gegenprobe in Reaper |
-| **v2.0** | Klaus zieht ins Studio | vollständiges CLAP-Plug-in: Oberfläche, Zustand im DAW-Projekt, Arpeggiator aus Noten-Eingang, Host-Parameter, „Frei laufen“, Installer-Option; erscheint zusammen mit dem Umbau aus v1.2 | ein K.L.A.U.S.-Projekt aus der Standalone-App läuft im Plug-in genauso; DAW-Projekt speichern und laden klappt |
+| **v1.2** ✅ (kein eigenes Release) | Klaus räumt auf | egui/eframe 0.32 → 0.37; Workspace mit `klaus-core`, `klaus-ui`, `klaus-app`; Host-Interface für die UI | Standalone-App läuft unverändert, alle Tests grün, CI baut den Workspace |
+| **v2.0-Prototyp** ✅ | Klaus hört zu | minimales CLAP-Plug-in: Engine im Host-Takt, ein Noten-Ausgang, noch ohne Oberfläche, mit Test-Host und clap-validator in der CI | eine Demo-Szene spielt in Zrythm sample-genau mit, auch über Loop und Sprünge; Gegenprobe in Reaper |
+| **v2.0** ✅ | Klaus zieht ins Studio | vollständiges CLAP-Plug-in: Oberfläche, Zustand im DAW-Projekt, Arpeggiator aus Noten-Eingang, Host-Parameter, „Frei laufen“, Installer-Option; erscheint zusammen mit dem Umbau aus v1.2 | ein K.L.A.U.S.-Projekt aus der Standalone-App läuft im Plug-in genauso; DAW-Projekt speichern und laden klappt |
 | **v2.1** | Klaus lernt Steinberg | VST3 für Ableton Live und Cubase | dieselben Tests mit VST3, Praxistest in Ableton |
 | später | | mehrere Noten-Ausgänge; Linux (LV2/CLAP) und macOS | |
 
