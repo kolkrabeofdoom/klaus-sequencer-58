@@ -718,6 +718,8 @@ Reine MIDI-Bytes (Note-On/Off, Controller, Programmwechsel, Panic, Verbindungsst
 |---|---|
 | `player.rs` | Klaus im Takt der DAW: rechnet die Step-Engine blockweise weiter, legt jede Note auf ihr Sample, teilt Blöcke am Loopende und setzt sich bei Sprüngen still auf die neue Position |
 | `lib.rs` | nice-plug-Anbindung: Transport der DAW lesen, eigene und durchgereichte Noten zeitlich sortiert ausgeben |
+| `tests/clap_host.rs` | Test-Host: lädt das gebaute Plug-in über CLAP und vergleicht seine Noten mit dem `Player` |
+| `tests/no_alloc.rs` | prüft mit einem zählenden Allokator, dass der Audio-Thread keinen Speicher anfordert |
 
 Was aus einem Step welche Noten macht (Mute, Solo, Probability, Ratchets, Gate), steht seit dem Prototyp in `klaus-core/src/render.rs`; Sequencer-Thread und Plug-in nutzen dieselbe Funktion.
 

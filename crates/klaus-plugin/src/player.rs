@@ -8,6 +8,7 @@
 //!
 //! Ohne nice-plug und ohne Uhr: Tests füttern ihn mit erfundenen Blöcken.
 
+use klaus_core::engine::StepTrigger;
 use klaus_core::midi_message::control_change;
 use klaus_core::model::{MidiClockMode, Project};
 use klaus_core::render::{TimedMessage, step_messages};
@@ -17,6 +18,10 @@ use klaus_core::transport::{Transport, TransportOutput};
 /// einem Sprung ausgeht. Ein Tausendstel Viertel liegt weit unter einem Sample
 /// Rundungsfehler bei üblichen Tempi, aber weit über jedem echten Sprung.
 pub const JUMP_TOLERANCE_BEATS: f64 = 1e-3;
+
+/// Häppchengröße beim stillen Vorspulen. Selbst Zweiunddreißigstel bei
+/// 300 BPM (25 ms) ergeben darin höchstens zwei Trigger pro Kette.
+const LOCATE_CHUNK_SECONDS: f64 = 0.05;
 
 /// Was die DAW über einen Block verrät.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,6 +60,8 @@ pub struct Player {
     /// Noten-Enden und Ratchets, die erst in späteren Blöcken fällig sind.
     pending: Vec<(u64, [u8; 3])>,
     scratch: Vec<TimedMessage>,
+    triggers: Vec<StepTrigger>,
+    outputs: Vec<TransportOutput>,
 }
 
 impl Player {
@@ -68,6 +75,8 @@ impl Player {
             clock: 0,
             pending: Vec::with_capacity(512),
             scratch: Vec::with_capacity(64),
+            triggers: Vec::with_capacity(64),
+            outputs: Vec::with_capacity(64),
         }
     }
 
@@ -125,7 +134,8 @@ impl Player {
             if self.expected_beats.take().is_some() {
                 self.release_all(timing_offset, out);
                 self.transport.stop_transport(&mut self.project);
-                self.transport.take_outputs();
+                self.outputs.clear();
+                self.transport.drain_outputs_into(&mut self.outputs);
             }
             return;
         }
@@ -154,7 +164,9 @@ impl Player {
         let to_sample = |offset: f64| block_start + (offset * sample_rate).round().max(0.0) as u64;
 
         self.transport.advance_clock(&mut self.project, delta);
-        for output in self.transport.take_outputs() {
+        self.outputs.clear();
+        self.transport.drain_outputs_into(&mut self.outputs);
+        for &output in &self.outputs {
             let at = to_sample(output.offset_seconds());
             match output {
                 TransportOutput::Panic { .. } => {
@@ -175,11 +187,14 @@ impl Player {
             }
         }
 
-        let triggers =
-            self.transport
-                .engine
-                .update(&self.project, &self.transport.live_skips, delta);
-        for trigger in &triggers {
+        self.triggers.clear();
+        self.transport.engine.update_into(
+            &self.project,
+            &self.transport.live_skips,
+            delta,
+            &mut self.triggers,
+        );
+        for trigger in &self.triggers {
             self.scratch.clear();
             step_messages(&self.project, &self.transport, trigger, &mut self.scratch);
             for message in &self.scratch {
@@ -206,7 +221,9 @@ impl Player {
         }
         // Gleichzeitige Ereignisse: erst Noten beenden, dann neue anschlagen,
         // damit eine wiederholte Taste nicht sofort wieder verstummt.
-        out[first..].sort_by_key(|event| (event.timing, event.is_note_on()));
+        // Instabil, aber mit den Daten als letztem Schlüssel eindeutig; die
+        // stabile Sortierung würde für längere Listen Speicher anfordern.
+        out[first..].sort_unstable_by_key(|event| (event.timing, event.is_note_on(), event.data));
 
         self.clock = block_end;
         self.expected_beats = Some(host_beats + delta * tempo / 60.0);
@@ -231,14 +248,26 @@ impl Player {
         // Liegt die Position genau auf dem Anfang, spielt der erste Step im
         // ersten Block. Sonst wird bis kurz davor vorgespult, ohne zu klingen;
         // ein Step genau auf der Zielposition kommt dann im ersten Block.
-        let skip = seconds - 1e-9;
-        if skip > 0.0 {
-            self.transport.advance_clock(&mut self.project, skip);
-            self.transport
-                .engine
-                .update(&self.project, &self.transport.live_skips, skip);
+        // In kurzen Häppchen, damit die Puffer für Trigger und Ausgaben nie
+        // wachsen müssen: Auch ein Sprung fordert keinen Speicher an.
+        let mut remaining = seconds - 1e-9;
+        while remaining > 0.0 {
+            let chunk = remaining.min(LOCATE_CHUNK_SECONDS);
+            self.transport.advance_clock(&mut self.project, chunk);
+            self.triggers.clear();
+            self.transport.engine.update_into(
+                &self.project,
+                &self.transport.live_skips,
+                chunk,
+                &mut self.triggers,
+            );
+            self.outputs.clear();
+            self.transport.drain_outputs_into(&mut self.outputs);
+            remaining -= chunk;
         }
-        self.transport.take_outputs();
+        self.triggers.clear();
+        self.outputs.clear();
+        self.transport.drain_outputs_into(&mut self.outputs);
         self.clock = 0;
     }
 }

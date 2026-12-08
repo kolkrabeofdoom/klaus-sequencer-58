@@ -5,6 +5,12 @@
 - Plug-in-Konzept in `docs/konzept-plugin.md`: CLAP zuerst, VST3 danach, nice-plug als Framework, Timing im Host-Takt, Workspace-Umbau als Vorstufe
 - Fahrplan um v1.2 (Umbau), v2.0 (CLAP-Plug-in) und v2.1 (VST3) ergänzt
 
+### v2.0, Etappe 1 – Klaus hält die Luft an
+
+- Kein Speicher mehr im Audio-Thread: Step-Engine und Transport bekommen Varianten, die in vorab reservierte Puffer schreiben (`update_into`, `drain_outputs_into`); die Zufallsrichtung wählt ihren Step ohne Zwischenliste; nach einem Stopp behält die Engine ihre Puffer; Sprünge spulen in 50-ms-Häppchen vor; Sortieren und Zusammenführen der Ereignisse kommen ohne Hilfsspeicher aus
+- Test mit zählendem Allokator: Wiedergabe, Loop, Sprünge und Stopp fordern nach dem Aufwärmen keinen einzigen Speicherblock an
+- Test-Host mit `clack-host`: lädt das gebaute Plug-in wie eine DAW, spielt eine Session mit sechs Blockgrößen, Loop mitten im Block, Sprung, Tempowechsel, Stopp und Neustart und vergleicht alle 500 Noten-Ereignisse mit dem `Player`; ein zweiter Test prüft, dass keine Taste doppelt angeschlagen wird und keine hängen bleibt
+
 ### v2.0-Prototyp – Klaus hört zu
 
 - Neues Crate `crates/klaus-plugin`: K.L.A.U.S. als CLAP-Plug-in auf Basis von nice-plug, noch ohne Oberfläche. Spielt die Demo-Szene im Takt der DAW über einen Noten-Ausgang, jede Kette auf ihrem Kanal; eingehende Noten und Audio laufen unverändert durch

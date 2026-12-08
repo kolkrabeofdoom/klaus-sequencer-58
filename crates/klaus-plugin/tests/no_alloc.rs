@@ -1,0 +1,95 @@
+//! Der Audio-Thread darf keinen Speicher anfordern: Eine Allokation kann
+//! beliebig lange dauern und im schlimmsten Fall einen Aussetzer verursachen.
+//! Ein zählender Allokator prüft das für den laufenden Betrieb.
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+use klaus_core::model::Project;
+use klaus_plugin::player::{Block, Player};
+
+struct Counting;
+
+thread_local! {
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+// SAFETY: reicht alles an den System-Allokator weiter und zählt nur mit.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+fn allocations() -> usize {
+    ALLOCATIONS.with(Cell::get)
+}
+
+fn block(beats: f64, playing: bool, loop_beats: Option<(f64, f64)>) -> Block {
+    Block {
+        playing,
+        tempo: Some(120.0),
+        pos_beats: Some(beats),
+        loop_beats,
+        samples: 512,
+        sample_rate: 48_000.0,
+    }
+}
+
+#[test]
+fn steady_playback_jumps_loops_and_stops_do_not_allocate() {
+    let mut project = Project::demo();
+    project.song_clips.clear();
+    let mut player = Player::new(project);
+    let mut out = Vec::with_capacity(4096);
+    let beats_per_block = 512.0 / 48_000.0 * 2.0;
+
+    // Aufwärmen: Beim ersten Start darf die Engine ihre Puffer anlegen.
+    for index in 0..400 {
+        out.clear();
+        player.process(
+            &block(f64::from(index) * beats_per_block, true, None),
+            &mut out,
+        );
+    }
+    out.clear();
+    player.process(&block(0.0, false, None), &mut out);
+
+    let before = allocations();
+    for index in 0..2_000 {
+        out.clear();
+        player.process(
+            &block(f64::from(index) * beats_per_block, true, None),
+            &mut out,
+        );
+    }
+    assert_eq!(allocations() - before, 0, "Wiedergabe");
+
+    let before = allocations();
+    for index in 0..2_000 {
+        let beats = (f64::from(index) * beats_per_block) % 6.0;
+        out.clear();
+        player.process(&block(beats, true, Some((0.0, 6.0))), &mut out);
+    }
+    assert_eq!(allocations() - before, 0, "Loop");
+
+    let before = allocations();
+    for jump in [17.25, 3.0, 64.5, 0.0] {
+        out.clear();
+        player.process(&block(jump, true, None), &mut out);
+    }
+    out.clear();
+    player.process(&block(0.0, false, None), &mut out);
+    assert_eq!(allocations() - before, 0, "Sprünge und Stopp");
+}

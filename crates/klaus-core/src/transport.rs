@@ -114,6 +114,12 @@ impl Transport {
         std::mem::take(&mut self.outputs)
     }
 
+    /// Wie [`Self::take_outputs`], hängt aber an `out` an und behält den
+    /// eigenen Puffer: Nach dem Aufwärmen fordert das keinen Speicher an.
+    pub fn drain_outputs_into(&mut self, out: &mut Vec<TransportOutput>) {
+        out.append(&mut self.outputs);
+    }
+
     fn panic(&mut self) {
         self.outputs.push(TransportOutput::Panic {
             offset_seconds: self.output_offset,

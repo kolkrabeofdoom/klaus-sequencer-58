@@ -90,12 +90,26 @@ impl PreviewEngine {
         live_skips: &BTreeSet<(usize, usize)>,
         delta_seconds: f64,
     ) -> Vec<StepTrigger> {
+        let mut triggers = Vec::new();
+        self.update_into(project, live_skips, delta_seconds, &mut triggers);
+        triggers
+    }
+
+    /// Wie [`Self::update`], hängt die Trigger aber an `triggers` an. Mit einem
+    /// vorab reservierten Puffer fordert das im laufenden Betrieb keinen
+    /// Speicher an; dafür ist es im Audio-Thread des Plug-ins da.
+    pub fn update_into(
+        &mut self,
+        project: &Project,
+        live_skips: &BTreeSet<(usize, usize)>,
+        delta_seconds: f64,
+        triggers: &mut Vec<StepTrigger>,
+    ) {
         self.sync_runtimes(project, live_skips);
         if !self.playing {
-            return Vec::new();
+            return;
         }
 
-        let mut triggers = Vec::new();
         if self.emit_current_step {
             for (chain_index, runtime) in self.runtimes.iter().enumerate() {
                 if let Some(trigger) = trigger_at(project, chain_index, runtime, live_skips, 0.0) {
@@ -137,7 +151,6 @@ impl PreviewEngine {
         }
 
         self.refresh_lane_indicators(project);
-        triggers
     }
 
     fn sync_runtimes(&mut self, project: &Project, live_skips: &BTreeSet<(usize, usize)>) {
@@ -145,11 +158,11 @@ impl PreviewEngine {
             self.refresh_lane_indicators(project);
             return;
         }
-        self.runtimes = project
-            .chains
-            .iter()
-            .enumerate()
-            .map(|(index, chain)| {
+        // Puffer behalten statt neu anlegen: Nach einem Stopp setzt das
+        // Plug-in im Audio-Thread wieder an, ohne Speicher anzufordern.
+        self.runtimes.clear();
+        self.runtimes
+            .extend(project.chains.iter().enumerate().map(|(index, chain)| {
                 let start = initial_position(project, chain, live_skips);
                 ChainRuntime {
                     flat_position: start,
@@ -160,8 +173,7 @@ impl PreviewEngine {
                         .wrapping_add(index as u64)
                         .wrapping_mul(0x9E37_79B9_7F4A_7C15),
                 }
-            })
-            .collect();
+            }));
         self.refresh_lane_indicators(project);
     }
 
@@ -251,15 +263,13 @@ fn initial_position(
     if length == 0 {
         return 0;
     }
-    let positions: Vec<usize> = if chain.direction == Direction::Reverse {
-        (0..length).rev().collect()
+    let playable = |position: &usize| !position_is_skipped(project, chain, *position, live_skips);
+    if chain.direction == Direction::Reverse {
+        (0..length).rev().find(playable)
     } else {
-        (0..length).collect()
-    };
-    positions
-        .into_iter()
-        .find(|position| !position_is_skipped(project, chain, *position, live_skips))
-        .unwrap_or(0)
+        (0..length).find(playable)
+    }
+    .unwrap_or(0)
 }
 
 fn advance_runtime(
@@ -305,18 +315,20 @@ fn advance_runtime(
             found
         }
         Direction::Random => {
-            let playable: Vec<usize> = (0..length)
-                .filter(|position| !position_is_skipped(project, chain, *position, live_skips))
-                .collect();
-            if playable.is_empty() {
+            // Ohne Zwischenliste: Im Audio-Thread des Plug-ins darf hier
+            // kein Speicher angefordert werden.
+            let playable =
+                |position: &usize| !position_is_skipped(project, chain, *position, live_skips);
+            let count = (0..length).filter(playable).count();
+            if count == 0 {
                 None
             } else {
                 runtime.random_state ^= runtime.random_state >> 12;
                 runtime.random_state ^= runtime.random_state << 25;
                 runtime.random_state ^= runtime.random_state >> 27;
-                let index = runtime.random_state.wrapping_mul(0x2545_F491_4F6C_DD1D) as usize
-                    % playable.len();
-                Some(playable[index])
+                let index =
+                    runtime.random_state.wrapping_mul(0x2545_F491_4F6C_DD1D) as usize % count;
+                (0..length).filter(playable).nth(index)
             }
         }
     };
