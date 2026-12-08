@@ -139,6 +139,7 @@ Die Dateien bleiben unsigniert und bekommen wie Installer und EXE eine Prüfsumm
 - **clap-validator** (offizielles Prüfwerkzeug der CLAP-Leute) läuft in der CI gegen jede gebaute `.clap`-Datei.
 - **Ein kleiner Test-Host** auf Basis von `clack-host` lädt das Plug-in in der CI, spielt einen simulierten Transport ab (Tempo, Position, Sprünge, Stopp) und vergleicht die ausgegebenen Noten mit dem, was der MIDI-Export für denselben Song erzeugt. Stimmen beide überein, stimmt das Timing.
   *Stand Prototyp:* Der simulierte Transport läuft bereits, aber direkt gegen den `Player` statt über einen geladenen Host; das prüft die Timinglogik ohne nice-plug dazwischen. Der Test-Host mit `clack-host` und der Abgleich mit dem MIDI-Export folgen mit v2.0, wenn Songs im Plug-in laufen.
+  *Abnahme Prototyp (8. Dezember 2026):* lädt in Reaper fehlerfrei und spielt im Raster, Gegenprobe in Zrythm ebenfalls erfolgreich.
 - **Von Hand:** **Zrythm** ist die Haupt-Test-DAW. Zrythm 1.x lädt CLAP über das eingebaute Carla, die 2.0-Alpha kann CLAP direkt, ist aber ausdrücklich noch eine Testversion. Die freie Testversion von Zrythm begrenzt unter anderem die Spurenzahl, für unsere Tests reicht das.
 - **Gegenprobe:** Die voll funktionsfähige Testversion von Reaper dient als zweite DAW. Spielt etwas in Zrythm falsch und in Reaper richtig, liegt es eher am Host oder an Carla als an Klaus.
 
