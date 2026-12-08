@@ -615,6 +615,16 @@ Wie das Plug-in gebaut werden soll, beschreibt das [Plug-in-Konzept](docs/konzep
 
 Die Reihenfolge ist bewusst gewählt: Ein Live-Instrument braucht zuerst verlässliches Timing, danach neue Funktionen.
 
+### Plug-in-Prototyp ausprobieren
+
+Der Prototyp „Klaus hört zu“ ist ein CLAP-Plug-in ohne Oberfläche. Er spielt die Demo-Szene im Takt der DAW, jede Kette auf ihrem MIDI-Kanal, und reicht eingehende Noten und das Audio unverändert durch. Die CI baut ihn bei jedem Lauf als Artefakt `KLAUS-Sequencer-58-CLAP-Windows-x64`; er ist noch kein Teil der Releases.
+
+1. `KLAUS-Sequencer-58.clap` nach `C:\Program Files\Common Files\CLAP` kopieren (Admin-Rechte nötig). Zrythm 1.x sucht nur dort, Reaper zusätzlich in `%LOCALAPPDATA%\Programs\Common\CLAP`.
+2. In der DAW die Plug-in-Liste neu einlesen lassen.
+3. Auf eine Instrumentenspur zuerst K.L.A.U.S., dahinter einen Synth legen, der auf allen Kanälen hört. Play drücken.
+
+Zum Prüfen: Läuft das Pattern im Raster der DAW? Bleibt es beim Loopen und beim Klick ins Lineal im Raster? Gehen bei Stopp alle Noten aus? Folgt es Tempowechseln?
+
 ### Stand nach Bereichen
 
 | Bereich | Stand v0.13 | Nächste Schritte | Später |
@@ -701,6 +711,15 @@ Seit v1.2 ist K.L.A.U.S. ein Cargo-Workspace aus drei Crates: Kern, Oberfläche 
 | `theme.rs` | Farben, Abstände und visuelle Sprache |
 
 Reine MIDI-Bytes (Note-On/Off, Controller, Programmwechsel, Panic, Verbindungsstatus) liegen in `klaus-core/src/midi_message.rs`, damit Oberfläche, App und Plug-in dieselben Helfer nutzen. Die App reicht alle Module unter ihren gewohnten Namen weiter (`klaus_sequencer_58::model`, `klaus_sequencer_58::app` usw.). Das Plug-in wird später eine zweite Umsetzung der Host-Schnittstelle; siehe [Plug-in-Konzept](docs/konzept-plugin.md).
+
+**`crates/klaus-plugin`**: CLAP-Plug-in, Prototyp (Abhängigkeiten: `klaus-core`, nice-plug ohne Editor und VST3)
+
+| Modul | Verantwortung |
+|---|---|
+| `player.rs` | Klaus im Takt der DAW: rechnet die Step-Engine blockweise weiter, legt jede Note auf ihr Sample, teilt Blöcke am Loopende und setzt sich bei Sprüngen still auf die neue Position |
+| `lib.rs` | nice-plug-Anbindung: Transport der DAW lesen, eigene und durchgereichte Noten zeitlich sortiert ausgeben |
+
+Was aus einem Step welche Noten macht (Mute, Solo, Probability, Ratchets, Gate), steht seit dem Prototyp in `klaus-core/src/render.rs`; Sequencer-Thread und Plug-in nutzen dieselbe Funktion.
 
 ### Timing
 

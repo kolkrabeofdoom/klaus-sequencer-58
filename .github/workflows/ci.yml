@@ -91,6 +91,52 @@ jobs:
           path: KLAUS-Sequencer-58-Setup.exe
           if-no-files-found: error
 
+  clap-plugin:
+    name: Build and validate CLAP plug-in
+    # Prototyp für v2.0: noch kein Teil des Releases, nur Artefakt zum Testen
+    # in Zrythm und Reaper.
+    runs-on: windows-latest
+    needs: quality
+    env:
+      # Feste Revision, damit ein neuer Validator den Build nicht überraschend bricht.
+      CLAP_VALIDATOR_REV: 1ca4c22f3214089d8c422a8df096d977adfe7ce7
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust 1.95
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.95
+
+      - name: Cache Cargo data
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build plug-in
+        run: cargo build --release --locked -p klaus-plugin
+
+      - name: Bundle .clap
+        shell: pwsh
+        # Eine .clap-Datei ist unter Windows schlicht die umbenannte DLL.
+        run: Copy-Item target/release/klaus_plugin.dll KLAUS-Sequencer-58.clap
+
+      - name: Install clap-validator
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clap-validator -ErrorAction SilentlyContinue)) {
+            cargo install --locked --git https://github.com/free-audio/clap-validator --rev $env:CLAP_VALIDATOR_REV clap-validator
+          }
+
+      - name: Validate plug-in
+        run: clap-validator validate KLAUS-Sequencer-58.clap --only-failed
+
+      - name: Upload plug-in artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: KLAUS-Sequencer-58-CLAP-Windows-x64
+          path: KLAUS-Sequencer-58.clap
+          if-no-files-found: error
+
   linux-build:
     name: Build Linux binary
     # Ubuntu 22.04 statt latest: Das Binary läuft dann auch auf Distributionen
