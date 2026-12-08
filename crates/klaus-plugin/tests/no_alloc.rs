@@ -93,3 +93,34 @@ fn steady_playback_jumps_loops_and_stops_do_not_allocate() {
     player.process(&block(0.0, false, None), &mut out);
     assert_eq!(allocations() - before, 0, "Sprünge und Stopp");
 }
+
+#[test]
+fn song_with_scene_changes_does_not_allocate_after_one_pass() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../installer/beispiele/Kosmische Kadenz.klaus58");
+    let project = klaus_core::persistence::load_project(&path).expect("Beispiel lädt");
+    let length_beats = project.song_length_pulses() as f64 / 24.0;
+    let mut player = Player::new(project);
+    let mut out = Vec::with_capacity(4096);
+    let beats_per_block = 512.0 / 48_000.0 * 2.0;
+    let blocks = (length_beats / beats_per_block) as u32 + 50;
+
+    let pass = |player: &mut Player, out: &mut Vec<_>| {
+        for index in 0..blocks {
+            out.clear();
+            player.process(&block(f64::from(index) * beats_per_block, true, None), out);
+        }
+        for jump in [17.25, 3.0, 40.5, 0.0] {
+            out.clear();
+            player.process(&block(jump, true, None), out);
+        }
+        out.clear();
+        player.process(&block(0.0, false, None), out);
+    };
+
+    // Der erste Durchlauf darf Puffer anlegen, der zweite nicht mehr.
+    pass(&mut player, &mut out);
+    let before = allocations();
+    pass(&mut player, &mut out);
+    assert_eq!(allocations() - before, 0, "Song mit Szenenwechseln");
+}

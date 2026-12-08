@@ -617,13 +617,15 @@ Die Reihenfolge ist bewusst gewählt: Ein Live-Instrument braucht zuerst verläs
 
 ### Plug-in-Prototyp ausprobieren
 
-Der Prototyp „Klaus hört zu“ ist ein CLAP-Plug-in ohne Oberfläche. Er spielt die Demo-Szene im Takt der DAW, jede Kette auf ihrem MIDI-Kanal, und reicht eingehende Noten und das Audio unverändert durch. Die CI baut ihn bei jedem Lauf als Artefakt `KLAUS-Sequencer-58-CLAP-Windows-x64`; er ist noch kein Teil der Releases.
+Das Plug-in ist ein CLAP-Plug-in, noch ohne Oberfläche. Es spielt im Takt der DAW, jede Kette auf ihrem MIDI-Kanal, und reicht eingehende Noten und das Audio unverändert durch. Hat das Projekt einen Song, spielt Klaus den Song ab Takt 1 der DAW, mit allen Szenenwechseln; sonst loopt er die aktive Szene. Die CI baut es bei jedem Lauf als Artefakt `KLAUS-Sequencer-58-CLAP-Windows-x64`; es ist noch kein Teil der Releases.
+
+**Welches Projekt?** Ein neu eingefügtes Plug-in startet mit dem Projekt, das in der Standalone-App unter Info → Plug-in → „Dieses Projekt“ gewählt ist, sonst mit der Demo-Szene. Danach gehört das Projekt zur DAW: Es wird mit dem DAW-Projekt gespeichert und beim Öffnen wieder geladen. Ein späterer Wechsel des Startprojekts ändert bereits eingefügte Plug-ins nicht.
 
 1. `KLAUS-Sequencer-58.clap` nach `C:\Program Files\Common Files\CLAP` kopieren (Admin-Rechte nötig). Zrythm 1.x sucht nur dort, Reaper zusätzlich in `%LOCALAPPDATA%\Programs\Common\CLAP`.
 2. In der DAW die Plug-in-Liste neu einlesen lassen.
 3. Auf eine Instrumentenspur zuerst K.L.A.U.S., dahinter einen Synth legen, der auf allen Kanälen hört. Play drücken.
 
-Zum Prüfen: Läuft das Pattern im Raster der DAW? Bleibt es beim Loopen und beim Klick ins Lineal im Raster? Gehen bei Stopp alle Noten aus? Folgt es Tempowechseln?
+Zum Prüfen: Läuft das Pattern im Raster der DAW? Bleibt es beim Loopen und beim Klick ins Lineal im Raster? Gehen bei Stopp alle Noten aus? Folgt es Tempowechseln? Mit einem Song: Kommen die Szenenwechsel an den richtigen Takten, auch nach einem Sprung mitten in den Song? Und nach Speichern, Schließen und Öffnen des DAW-Projekts: Spielt Klaus dasselbe Projekt weiter?
 
 ### Stand nach Bereichen
 
@@ -719,7 +721,9 @@ Reine MIDI-Bytes (Note-On/Off, Controller, Programmwechsel, Panic, Verbindungsst
 | `player.rs` | Klaus im Takt der DAW: rechnet die Step-Engine blockweise weiter, legt jede Note auf ihr Sample, teilt Blöcke am Loopende und setzt sich bei Sprüngen still auf die neue Position |
 | `lib.rs` | nice-plug-Anbindung: Transport der DAW lesen, eigene und durchgereichte Noten zeitlich sortiert ausgeben |
 | `tests/clap_host.rs` | Test-Host: lädt das gebaute Plug-in über CLAP und vergleicht seine Noten mit dem `Player` |
-| `tests/no_alloc.rs` | prüft mit einem zählenden Allokator, dass der Audio-Thread keinen Speicher anfordert |
+| `tests/no_alloc.rs` | prüft mit einem zählenden Allokator, dass der Audio-Thread keinen Speicher anfordert, auch bei Songs mit Szenenwechseln |
+| `store.rs` | Projekt im DAW-Projekt: speichert das Projekt-JSON, baut beim Laden auf dem Hauptthread einen neuen `Player` und übergibt ihn ohne Warten an den Audio-Thread |
+| `tests/song_export.rs` | spielt die drei Beispielsongs und vergleicht jede Note mit dem MIDI-Export |
 
 Was aus einem Step welche Noten macht (Mute, Solo, Probability, Ratchets, Gate), steht seit dem Prototyp in `klaus-core/src/render.rs`; Sequencer-Thread und Plug-in nutzen dieselbe Funktion.
 

@@ -62,6 +62,28 @@ pub fn export_song_as(project: &Project, path: &Path, layout: ExportLayout) -> R
         .map_err(|error| format!("MIDI-Datei konnte nicht geschrieben werden: {error}"))
 }
 
+/// Auflösung der exportierten Dateien in Ticks pro Viertel.
+pub const EXPORT_PPQ: u16 = PPQ;
+
+/// Alle Note-On/Off des Songs, wie der Export sie schreibt, als
+/// (Tick, Daten) nach Zeit sortiert. Damit lässt sich prüfen, ob eine andere
+/// Wiedergabe (etwa das Plug-in) Note für Note dasselbe spielt.
+pub fn song_note_events(project: &Project) -> Result<Vec<(u64, [u8; 3])>, String> {
+    if project.song_clips.is_empty() {
+        return Err("Der Song enthält noch keine Clips".to_owned());
+    }
+    let mut notes = Vec::new();
+    for chain_index in 0..project.chains.len() {
+        let (events, _) = chain_events(project, chain_index)?;
+        notes.extend(events.into_iter().filter_map(|event| {
+            let is_note = event.data.len() == 3 && matches!(event.data[0] & 0xF0, 0x80 | 0x90);
+            is_note.then(|| (event.tick, [event.data[0], event.data[1], event.data[2]]))
+        }));
+    }
+    notes.sort();
+    Ok(notes)
+}
+
 fn render_song(project: &Project, layout: ExportLayout) -> Result<Vec<u8>, String> {
     if project.song_clips.is_empty() {
         return Err("Der Song enthält noch keine Clips".to_owned());

@@ -88,6 +88,7 @@ Im Audio-Thread darf nichts blockieren und möglichst nichts Speicher anfordern.
 - **Rückmeldungen:** Laufposition, aktive Szene und Statusmeldungen gehen auf demselben Weg zurück an die Oberfläche.
 - **Speicher:** Die Engine legt heute pro Aufruf kleine `Vec`s an. Für das Plug-in werden sie vorab reserviert und wiederverwendet. Die Debug-Builds von nice-plug schlagen Alarm, wenn im Audio-Thread doch Speicher angefordert wird.
   *Stand v2.0, Etappe 1:* umgesetzt für Wiedergabe, Loop, Sprung und Stopp der Szene. Statt nice-plugs Alarm zählt ein eigener Test mit einem zählenden Allokator jede Anforderung im `Player` nach dem Aufwärmen; er muss bei null bleiben. Szenenwechsel, Songs und Takes kommen mit Etappe 2 dazu, dort formatiert der Transport noch Statuszeilen.
+  *Stand Etappe 2:* Songs aus Szenen-Clips laufen ohne Speicheranforderung, auch über Szenenwechsel und Sprünge (Statuszeilen schreiben in ihren vorhandenen Puffer, Patterns werden an Ort und Stelle kopiert). Offen sind Song-Clips aus aufgenommenen Takes: Deren Aktionen werden pro Puls noch als Liste aufgebaut.
 
 ### MIDI-Ausgabe und Kanäle
 
@@ -140,6 +141,7 @@ Die Dateien bleiben unsigniert und bekommen wie Installer und EXE eine Prüfsumm
 - **clap-validator** (offizielles Prüfwerkzeug der CLAP-Leute) läuft in der CI gegen jede gebaute `.clap`-Datei.
 - **Ein kleiner Test-Host** auf Basis von `clack-host` lädt das Plug-in in der CI, spielt einen simulierten Transport ab (Tempo, Position, Sprünge, Stopp) und vergleicht die ausgegebenen Noten mit dem, was der MIDI-Export für denselben Song erzeugt. Stimmen beide überein, stimmt das Timing.
   *Stand v2.0, Etappe 1:* Der Test-Host steht (`crates/klaus-plugin/tests/clap_host.rs`). Er lädt die frisch gebaute Bibliothek mit `clack-host`, spielt eine Session mit wechselnden Blockgrößen, Loop mitten im Block, Sprung, Tempowechsel, Stopp und Neustart und vergleicht jede Note mit dem `Player`. Der Abgleich mit dem MIDI-Export folgt in Etappe 2, wenn Songs im Plug-in laufen.
+  *Stand Etappe 2:* `tests/song_export.rs` spielt die drei Beispielsongs aus dem Installer und vergleicht sie Note für Note mit dem MIDI-Export (Anschlag auf einen Tick genau, Loslassen auf zwei, weil der Export Swing auf ganze Ticks rundet). Ein weiterer Host-Test lädt einen gespeicherten Plug-in-Zustand mit einem anderen Projekt, prüft, dass genau dieses spielt, und dass es beim Speichern unverändert wieder herauskommt.
   *Abnahme Prototyp (8. Dezember 2026):* lädt in Reaper fehlerfrei und spielt im Raster, Gegenprobe in Zrythm ebenfalls erfolgreich.
 - **Von Hand:** **Zrythm** ist die Haupt-Test-DAW. Zrythm 1.x lädt CLAP über das eingebaute Carla, die 2.0-Alpha kann CLAP direkt, ist aber ausdrücklich noch eine Testversion. Die freie Testversion von Zrythm begrenzt unter anderem die Spurenzahl, für unsere Tests reicht das.
 - **Gegenprobe:** Die voll funktionsfähige Testversion von Reaper dient als zweite DAW. Spielt etwas in Zrythm falsch und in Reaper richtig, liegt es eher am Host oder an Carla als an Klaus.

@@ -32,6 +32,8 @@ pub struct StepTrigger {
     /// Sekunden nach Beginn des Zeitfensters, das an [`PreviewEngine::update`]
     /// übergeben wurde, zu denen der Step beginnt.
     pub offset_seconds: f64,
+    /// Wie lange der Step mit Swing dauert; Ratchets teilen diese Länge.
+    pub duration_seconds: f64,
 }
 
 impl Default for PreviewEngine {
@@ -361,6 +363,12 @@ fn trigger_at(
         step,
         cycle: runtime.advances / playable as u64,
         offset_seconds,
+        duration_seconds: swung_step_seconds(
+            project.bpm,
+            chain.division,
+            chain.swing,
+            runtime.flat_position,
+        ),
     })
 }
 

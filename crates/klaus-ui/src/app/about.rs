@@ -8,7 +8,7 @@ impl KlausApp {
             return;
         }
         let mut open = self.about_open;
-        let texture = &self.splash_texture;
+        let texture = self.splash_texture.clone();
         egui::Window::new("K.L.A.U.S. SEQUENCER 58")
             .open(&mut open)
             .collapsible(false)
@@ -18,7 +18,7 @@ impl KlausApp {
             .show(ctx, |ui| {
                 let width = 720.0_f32.min(ui.ctx().content_rect().width() * 0.72);
                 let size = egui::vec2(width, width / 16.0 * 9.0);
-                ui.add(egui::Image::new(texture).fit_to_exact_size(size));
+                ui.add(egui::Image::new(&texture).fit_to_exact_size(size));
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.heading(RichText::new("K.L.A.U.S. Sequencer 58").color(Color32::WHITE));
@@ -71,6 +71,49 @@ impl KlausApp {
                         ui.ctx()
                             .set_zoom_factor(rounded.clamp(UI_ZOOM_MIN, UI_ZOOM_MAX));
                     }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("PLUG-IN").color(theme::CYAN).strong());
+                    let current = self
+                        .settings
+                        .plugin_project
+                        .as_deref()
+                        .and_then(|path| path.file_stem())
+                        .map_or_else(
+                            || "Demo-Szene".to_owned(),
+                            |name| name.to_string_lossy().into_owned(),
+                        );
+                    ui.label(RichText::new(current).strong());
+                    let this_project = self.project_path.clone();
+                    if ui
+                        .add_enabled(
+                            this_project.is_some(),
+                            egui::Button::new("Dieses Projekt"),
+                        )
+                        .on_hover_text(
+                            "Neu eingefügte K.L.A.U.S.-Plug-ins starten mit der gespeicherten Datei dieses Projekts",
+                        )
+                        .on_disabled_hover_text("Erst das Projekt speichern")
+                        .clicked()
+                    {
+                        self.settings.plugin_project = this_project;
+                        self.store_settings();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.settings.plugin_project.is_some(),
+                            egui::Button::new("Demo-Szene"),
+                        )
+                        .clicked()
+                    {
+                        self.settings.plugin_project = None;
+                        self.store_settings();
+                    }
+                    ui.label(
+                        RichText::new("Startprojekt für neue Plug-ins · danach speichert die DAW es mit")
+                            .color(theme::MUTED)
+                            .size(10.0),
+                    );
                 });
             });
         self.about_open = open;

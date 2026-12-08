@@ -17,8 +17,15 @@ pub fn default_autosave_path() -> PathBuf {
 pub fn load_project(path: &Path) -> Result<Project, String> {
     let json = fs::read_to_string(path)
         .map_err(|error| format!("Projekt konnte nicht gelesen werden: {error}"))?;
+    project_from_json(&json)
+}
+
+/// Liest ein Projekt aus JSON und bringt ältere Formate auf den aktuellen
+/// Stand, genau wie beim Öffnen einer Datei. Das Plug-in liest so den
+/// Zustand, den die DAW im eigenen Projekt gespeichert hat.
+pub fn project_from_json(json: &str) -> Result<Project, String> {
     let mut project =
-        Project::from_json(&json).map_err(|error| format!("Projektdatei ist ungültig: {error}"))?;
+        Project::from_json(json).map_err(|error| format!("Projektdatei ist ungültig: {error}"))?;
     project.ensure_lane_coverage();
     project.ensure_patterns();
     project.ensure_scenes();

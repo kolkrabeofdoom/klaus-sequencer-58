@@ -6,7 +6,7 @@
 //! Dadurch lässt sich der komplette Ablauf ohne Fenster und Hardware testen und
 //! später in einen eigenen Timing-Thread verlagern.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::engine::PreviewEngine;
 use crate::model::{
@@ -77,7 +77,9 @@ pub struct Transport {
     /// Zeitpunkt der gerade verarbeiteten Pulsposition innerhalb des Fensters.
     output_offset: f64,
     /// Zuletzt gesendeter Wert je Automationsspur (nach Spur-ID).
-    automation_sent: BTreeMap<usize, u8>,
+    /// Zuletzt gesendeter Wert je Automationsspur; eine Liste statt einer
+    /// Map, weil `clear` hier den Speicher behält.
+    automation_sent: Vec<(usize, u8)>,
 }
 
 impl Default for Transport {
@@ -103,9 +105,18 @@ impl Default for Transport {
             song_transpose: 0,
             outputs: Vec::new(),
             output_offset: 0.0,
-            automation_sent: BTreeMap::new(),
+            automation_sent: Vec::new(),
         }
     }
+}
+
+/// Schreibt eine Statuszeile in den vorhandenen Puffer. Nach dem ersten
+/// Durchlauf reicht dessen Platz, und der Audio-Thread des Plug-ins fordert
+/// für Statuszeilen keinen Speicher mehr an.
+fn set_status(status: &mut String, text: std::fmt::Arguments<'_>) {
+    use std::fmt::Write;
+    status.clear();
+    let _ = status.write_fmt(text);
 }
 
 impl Transport {
@@ -157,10 +168,13 @@ impl Transport {
             .performance_timeline
             .sort_by_key(|event| event.pulse);
         project.sync_active_performance_take();
-        self.performance_status = format!(
-            "AUFNAHME · {} EVENTS · PULS {}",
-            project.performance_timeline.len(),
-            self.pulses
+        set_status(
+            &mut self.performance_status,
+            format_args!(
+                "AUFNAHME · {} EVENTS · PULS {}",
+                project.performance_timeline.len(),
+                self.pulses
+            ),
         );
     }
 
@@ -256,17 +270,28 @@ impl Transport {
     }
 
     fn apply_song_clip(&mut self, project: &mut Project, index: usize) {
-        let Some(clip) = project.song_clips.get(index).cloned() else {
+        // Nur die benötigten Felder kopieren; der Clip selbst trägt einen
+        // Namen, dessen Kopie Speicher anfordern würde.
+        let Some((transition, transpose, source, total_pulses)) =
+            project.song_clips.get(index).map(|clip| {
+                (
+                    clip.transition,
+                    clip.transpose,
+                    clip.source,
+                    clip.total_pulses(),
+                )
+            })
+        else {
             return;
         };
         self.panic();
-        if clip.transition == ClipTransition::Restart {
+        if transition == ClipTransition::Restart {
             self.engine.stop();
             self.engine.start();
         }
-        self.song_transpose = clip.transpose;
+        self.song_transpose = transpose;
         self.live_skips.clear();
-        match clip.source {
+        match source {
             SongClipSource::Scene { scene_id } => {
                 self.apply_take_action(project, PerformanceAction::SceneLaunch { scene_id });
             }
@@ -276,7 +301,7 @@ impl Transport {
                     .iter()
                     .find(|take| take.id == take_id)
                     .map(|take| {
-                        take.expanded_actions(clip.total_pulses())
+                        take.expanded_actions(total_pulses)
                             .into_iter()
                             .filter(|(pulse, _)| *pulse == 0)
                             .map(|(_, action)| action)
@@ -307,17 +332,24 @@ impl Transport {
         }
         self.stop_transport(project);
         let pulse = pulse.min(length - 1);
-        let starts = project.song_clip_starts();
-        let index = starts
-            .iter()
-            .rposition(|start| *start <= pulse)
-            .unwrap_or(0);
+        // Clip an der Startposition suchen, ohne eine Liste aller Anfänge.
+        let mut index = 0;
+        let mut clip_start = 0;
+        let mut start = 0;
+        for (candidate, clip) in project.song_clips.iter().enumerate() {
+            if start > pulse {
+                break;
+            }
+            index = candidate;
+            clip_start = start;
+            start += clip.total_pulses();
+        }
         self.pulses = pulse;
         self.song_playback_active = true;
         self.song_clip_index = index;
         self.apply_song_clip(project, index);
-        if pulse > starts[index] {
-            self.update_song_playback(project, starts[index], pulse);
+        if pulse > clip_start {
+            self.update_song_playback(project, clip_start, pulse);
         }
         // Jede Automationsspur sofort auf ihren Wert an der Startposition setzen.
         self.automation_sent.clear();
@@ -335,10 +367,15 @@ impl Transport {
             let Some(value) = lane.value_at(self.pulses) else {
                 continue;
             };
-            if self.automation_sent.get(&lane.id) == Some(&value) {
-                continue;
+            match self
+                .automation_sent
+                .iter_mut()
+                .find(|(id, _)| *id == lane.id)
+            {
+                Some((_, sent)) if *sent == value => continue,
+                Some((_, sent)) => *sent = value,
+                None => self.automation_sent.push((lane.id, value)),
             }
-            self.automation_sent.insert(lane.id, value);
             self.outputs.push(TransportOutput::ControlChange {
                 channel,
                 controller: lane.controller,
@@ -362,10 +399,13 @@ impl Transport {
         };
         self.apply_scene_now(project, scene_index);
         let name = project.scenes[scene_index].name.clone();
-        self.scene_timeline_status = format!(
-            "ABSCHNITT {:02} · {name} · {} TAKTE",
-            entry_index + 1,
-            entry.bars
+        set_status(
+            &mut self.scene_timeline_status,
+            format_args!(
+                "ABSCHNITT {:02} · {name} · {} TAKTE",
+                entry_index + 1,
+                entry.bars
+            ),
         );
     }
 
@@ -429,7 +469,7 @@ impl Transport {
             self.song_clip_index = found;
             self.apply_song_clip(project, found);
         }
-        let Some(clip) = project.song_clips.get(found).cloned() else {
+        let Some(clip) = project.song_clips.get(found) else {
             return;
         };
         if let SongClipSource::Take { take_id } = clip.source {
@@ -503,9 +543,12 @@ impl Transport {
             self.pulses = block.start_pulse;
             self.performance_playback_cursor = 0;
             self.apply_performance_events_through(project, block.start_pulse);
-            self.performance_status = format!(
-                "TAKE-SCHLEIFE · DURCHLAUF {} / {}",
-                self.performance_loop_pass, block.passes
+            set_status(
+                &mut self.performance_status,
+                format_args!(
+                    "TAKE-SCHLEIFE · DURCHLAUF {} / {}",
+                    self.performance_loop_pass, block.passes
+                ),
             );
             return;
         }
@@ -513,9 +556,15 @@ impl Transport {
             self.performance_playback_active = false;
             self.engine.stop();
             self.panic();
-            self.performance_status = format!("TAKE BEENDET · PULS {current_pulse}");
+            set_status(
+                &mut self.performance_status,
+                format_args!("TAKE BEENDET · PULS {current_pulse}"),
+            );
         } else {
-            self.performance_status = format!("TAKE LÄUFT · PULS {current_pulse}");
+            set_status(
+                &mut self.performance_status,
+                format_args!("TAKE LÄUFT · PULS {current_pulse}"),
+            );
         }
     }
 
@@ -530,7 +579,7 @@ impl Transport {
                 .scenes
                 .get(scene_index)
                 .map_or("SZENE", |scene| scene.name.as_str());
-            self.scene_status = format!("{name} VORGEMERKT");
+            set_status(&mut self.scene_status, format_args!("{name} VORGEMERKT"));
         }
     }
 
@@ -548,9 +597,12 @@ impl Transport {
                     .scenes
                     .get(scene_index)
                     .map_or("SZENE", |scene| scene.name.as_str());
-                self.scene_status = format!("{name} AKTIV");
+                set_status(&mut self.scene_status, format_args!("{name} AKTIV"));
             }
-            Err(error) => self.scene_status = format!("SZENENFEHLER · {error}"),
+            Err(error) => set_status(
+                &mut self.scene_status,
+                format_args!("SZENENFEHLER · {error}"),
+            ),
         }
     }
 
