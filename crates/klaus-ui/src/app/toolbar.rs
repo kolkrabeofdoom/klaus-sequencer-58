@@ -346,12 +346,12 @@ impl KlausApp {
                         .clicked()
                     {
                         if connected {
-                            self.midi.disconnect();
+                            self.host.disconnect(Port::Output);
                         } else if let Some(port) = self.selected_output.clone() {
                             for chain in &mut self.project.chains {
                                 chain.route.output_name = Some(port.clone());
                             }
-                            self.midi.connect(port);
+                            self.host.connect(Port::Output, port);
                         }
                     }
                     if ui
@@ -359,7 +359,7 @@ impl KlausApp {
                         .on_hover_text("MIDI-Geräte neu einlesen")
                         .clicked()
                     {
-                        self.midi.refresh_ports();
+                        self.host.refresh_ports(Port::Output);
                     }
 
                     ui.separator();
@@ -413,9 +413,9 @@ impl KlausApp {
                         .clicked()
                     {
                         if connected {
-                            self.midi_input.disconnect();
+                            self.host.disconnect(Port::Input);
                         } else if let Some(port) = self.selected_input.clone() {
-                            self.midi_input.connect(port);
+                            self.host.connect(Port::Input, port);
                         }
                     }
                     if ui
@@ -423,7 +423,7 @@ impl KlausApp {
                         .on_hover_text("MIDI-Eingänge neu einlesen")
                         .clicked()
                     {
-                        self.midi_input.refresh_ports();
+                        self.host.refresh_ports(Port::Input);
                     }
                     egui::ComboBox::from_id_salt("midi_input_mode")
                         .selected_text(input_mode_label(self.input_mode))

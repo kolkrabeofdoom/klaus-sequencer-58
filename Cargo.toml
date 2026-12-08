@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/klaus-core"]
+members = [".", "crates/klaus-core", "crates/klaus-ui"]
 
 [workspace.package]
 version = "1.1.0"
@@ -9,6 +9,7 @@ license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
 dirs = "6"
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
 
@@ -31,14 +32,10 @@ name = "klaus-sequencer-58"
 path = "src/main.rs"
 
 [dependencies]
-dirs.workspace = true
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
-image = { version = "0.25.8", default-features = false, features = ["png"] }
+eframe.workspace = true
 klaus-core = { path = "crates/klaus-core" }
+klaus-ui = { path = "crates/klaus-ui" }
 midir = "0.11.1"
-rfd = "0.15.4"
-serde.workspace = true
-serde_json.workspace = true
 
 [build-dependencies]
 winresource = "0.1.34"

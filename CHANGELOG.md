@@ -15,6 +15,9 @@
 - mindestens Rust 1.95 (Vorgabe von egui 0.37), auch in der CI
 - Linux-Build braucht zusätzlich die Wayland-Header (`libwayland-dev`, `wayland-devel` bzw. `wayland`), README und CI ergänzt
 - Cargo-Workspace: Der musikalische Kern (Modell, Engine, Transport, Arpeggiator, Generatoren, MIDI-Dateien, Presets, Projektdateien) ist jetzt das eigene Crate `crates/klaus-core` ohne Oberfläche und MIDI-Ports; die App reicht ihn unter den gewohnten Modulnamen weiter
+- Die Oberfläche ist jetzt das eigene Crate `crates/klaus-ui` und spricht nur noch über eine schmale Host-Schnittstelle (Ports, Senden, Panic, Ereignisse, Zustand pro Bild verleihen) mit ihrer Umgebung statt über rund 20 direkte Aufrufe an midir und den Sequencer-Thread; die Standalone-App erfüllt sie mit `StandaloneHost`, das Plug-in wird die zweite Umsetzung
+- Der Sequencer-Thread wartet während eines Bildes nicht mehr an der Sperre, sondern sieht ein Flag und schläft eine Millisekunde; hörbar ändert sich nichts
+- MIDI-Byte-Helfer und Verbindungsstatus liegen jetzt in `klaus-core` (`midi_message`)
 - CI testet, prüft und formatiert den ganzen Workspace; die Version steht einmal in `[workspace.package]`
 
 ## 1.1.0 – Klaus bekommt Fingerspitzengefühl (Dezember 2026)

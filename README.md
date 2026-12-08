@@ -607,7 +607,7 @@ Die verbindlichen visuellen Referenzen sind [`assets/klaussequencer58-character-
 | **v0.13** ✅ | Klaus liest fremde Partituren | MIDI-Import in Patterns; Exportvarianten (Spur pro Reihe, Type 0); Generator für ganze Szenen |
 | **v1.0** ✅ | Klaus geht auf Tour | Installer; Projektbrowser |
 | **v1.1** ✅ | Klaus bekommt Fingerspitzengefühl | Kompaktes Layout und UI-Größe, getestet bei 125, 150 und 200 %; Touch-Gesten: langes Drücken, Steps malen, Pinch-Zoom, Doppeltipp |
-| **v1.2** | Klaus räumt auf | egui 0.37, Workspace mit `klaus-core`, `klaus-ui`, `klaus-app`; Vorbereitung fürs Plug-in ohne sichtbare neue Funktion, erscheint zusammen mit v2.0 |
+| **v1.2** | Klaus räumt auf | egui 0.37, Workspace mit `klaus-core`, `klaus-ui` und der Standalone-App; Vorbereitung fürs Plug-in ohne sichtbare neue Funktion, erscheint zusammen mit v2.0 |
 | **v2.0** | Klaus zieht ins Studio | CLAP-Plug-in im Host-Takt mit Oberfläche, Zustand im DAW-Projekt, Host-Parametern und „Frei laufen“; getestet in Zrythm und Reaper; vorher ein Prototyp ohne Oberfläche |
 | **v2.1** | Klaus lernt Steinberg | VST3 für Ableton Live und Cubase |
 
@@ -668,7 +668,7 @@ K.L.A.U.S. trennt musikalische Daten, Timing, MIDI, Persistenz und Oberfläche:
 
 ### Quellmodule
 
-Seit v1.2 ist K.L.A.U.S. ein Cargo-Workspace. Der musikalische Kern ist ein eigenes Crate ohne Oberfläche und ohne MIDI-Ports, damit Standalone-App und späteres Plug-in denselben Kern nutzen.
+Seit v1.2 ist K.L.A.U.S. ein Cargo-Workspace aus drei Crates: Kern, Oberfläche und Standalone-App. Kern und Oberfläche kennen keine MIDI-Ports, damit das spätere Plug-in beide unverändert übernehmen kann.
 
 **`crates/klaus-core`**: der Kern (Abhängigkeiten nur `serde`, `serde_json`, `dirs`)
 
@@ -688,11 +688,19 @@ Seit v1.2 ist K.L.A.U.S. ein Cargo-Workspace. Der musikalische Kern ist ein eige
 | Modul | Verantwortung |
 |---|---|
 | `src/sequencer.rs` | eigener Sequencer-Thread: plant Step- und Arp-Noten, Clock-Pulse und Panic 25 ms im Voraus mit exakten Zeitpunkten; wertet eingehende Clock im Follower-Modus aus |
-| `src/midi.rs` | MIDI-Ein- und -Ausgänge über midir, Scheduler, Note-On/Off und Panic |
-| `src/app/` | egui-Oberfläche: `mod.rs` mit Zustand und Frame-Ablauf, je ein Modul für Leisten, Matrix, Piano-Roll, Inspector, Generatoren, Szenen-Timeline, Performance, Composer, Import, Projektbrowser, Info und Projektdateien |
-| `src/theme.rs` | Farben, Abstände und visuelle Sprache |
+| `src/midi.rs` | MIDI-Ein- und -Ausgänge über midir, Scheduler mit hochauflösenden Timern |
+| `src/host.rs` | `StandaloneHost`: erfüllt die Host-Schnittstelle der Oberfläche mit echten Ports und dem Sequencer-Thread |
+| `src/main.rs` | eframe-Fenster, Icon, Start mit Projektdatei aus der Kommandozeile |
 
-Die App reicht die Kernmodule unter ihren gewohnten Namen weiter (`klaus_sequencer_58::model` usw.). Als Nächstes wandert die Oberfläche in ein eigenes Crate `klaus-ui`, das über eine schmale Schnittstelle mit Ports und Transport spricht; siehe [Plug-in-Konzept](docs/konzept-plugin.md).
+**`crates/klaus-ui`**: die egui-Oberfläche (Abhängigkeiten: `klaus-core`, eframe, image, rfd; kein midir)
+
+| Modul | Verantwortung |
+|---|---|
+| `host.rs` | die Host-Schnittstelle: Ports auflisten, verbinden, Nachrichten und Panic senden, Ereignisse abholen und Projekt und Transport pro Bild an den Klangerzeuger verleihen; dazu `SilentHost` für Tests |
+| `app/` | `mod.rs` mit Zustand und Frame-Ablauf, je ein Modul für Leisten, Matrix, Piano-Roll, Inspector, Generatoren, Szenen-Timeline, Performance, Composer, Import, Projektbrowser, Info und Projektdateien |
+| `theme.rs` | Farben, Abstände und visuelle Sprache |
+
+Reine MIDI-Bytes (Note-On/Off, Controller, Programmwechsel, Panic, Verbindungsstatus) liegen in `klaus-core/src/midi_message.rs`, damit Oberfläche, App und Plug-in dieselben Helfer nutzen. Die App reicht alle Module unter ihren gewohnten Namen weiter (`klaus_sequencer_58::model`, `klaus_sequencer_58::app` usw.). Das Plug-in wird später eine zweite Umsetzung der Host-Schnittstelle; siehe [Plug-in-Konzept](docs/konzept-plugin.md).
 
 ### Timing
 

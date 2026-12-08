@@ -54,7 +54,7 @@ Alles steckt in einem Crate. Die gute Nachricht: Der Kern ist schon sauber getre
 ```
 klaus-core     Modell, Engine, Transport, Arpeggiator, Generatoren,
                MIDI-Datei-Import/-Export, Presets – ohne GUI, ohne Ports
-klaus-ui       die egui-Oberfläche (heute src/app), gegen ein schmales
+klaus-ui       die egui-Oberfläche, gegen ein schmales
                „Host“-Interface statt direkt gegen MIDI-Ports
 klaus-app      Standalone: eframe-Fenster, midir, eigener Sequencer-Thread,
                Installer – also das heutige Programm
@@ -62,6 +62,8 @@ klaus-plugin   cdylib für CLAP (später VST3), nice-plug, nice-plug-egui
 ```
 
 `klaus-ui` spricht über ein kleines Interface mit seiner Umgebung: Ports auflisten, Transport starten oder stoppen, Panic senden, Datei-Dialoge. Die Standalone-App erfüllt es mit midir und dem eigenen Takt. Im Plug-in sind Ports und eigener Transport ausgeblendet, denn der Host spielt.
+
+**Stand v1.2:** umgesetzt. `klaus-app` ist dabei einfach das Wurzel-Crate `klaus-sequencer-58` geblieben, damit Installer und CI-Artefakte ihre Namen behalten. Die Schnittstelle `klaus_ui::host::Host` hat zehn Methoden: Ports abfragen, verbinden, trennen, Ereignisse abholen, kurze Nachrichten senden, harte und weiche Panic sowie `begin_frame`/`end_frame`/`shutdown`, mit denen die Oberfläche Projekt, Transport und Arpeggiator pro Bild vom Klangerzeuger ausleiht. Transport und Datei-Dialoge bleiben in der Oberfläche; was das Plug-in davon ausblendet, entscheidet v2.0.
 
 ### Timing im Plug-in
 
