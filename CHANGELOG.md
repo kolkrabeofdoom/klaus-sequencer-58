@@ -14,6 +14,8 @@
 - großes Piano-Roll-Fenster startet 20 Punkte höher, damit der Notenbereich so groß bleibt wie vorher
 - mindestens Rust 1.95 (Vorgabe von egui 0.37), auch in der CI
 - Linux-Build braucht zusätzlich die Wayland-Header (`libwayland-dev`, `wayland-devel` bzw. `wayland`), README und CI ergänzt
+- Cargo-Workspace: Der musikalische Kern (Modell, Engine, Transport, Arpeggiator, Generatoren, MIDI-Dateien, Presets, Projektdateien) ist jetzt das eigene Crate `crates/klaus-core` ohne Oberfläche und MIDI-Ports; die App reicht ihn unter den gewohnten Modulnamen weiter
+- CI testet, prüft und formatiert den ganzen Workspace; die Version steht einmal in `[workspace.package]`
 
 ## 1.1.0 – Klaus bekommt Fingerspitzengefühl (Dezember 2026)
 

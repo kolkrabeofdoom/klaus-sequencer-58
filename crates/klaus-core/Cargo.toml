@@ -1,0 +1,13 @@
+[package]
+name = "klaus-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Musikalischer Kern von K.L.A.U.S. Sequencer 58: Modell, Engine, Transport, Generatoren"
+publish = false
+
+[dependencies]
+dirs.workspace = true
+serde.workspace = true
+serde_json.workspace = true

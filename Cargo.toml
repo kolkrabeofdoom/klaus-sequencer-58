@@ -1,10 +1,26 @@
-[package]
-name = "klaus-sequencer-58"
+[workspace]
+members = [".", "crates/klaus-core"]
+
+[workspace.package]
 version = "1.1.0"
 edition = "2024"
 rust-version = "1.95"
-description = "K.L.A.U.S. Sequencer 58 – polyphonic cosmic MIDI step sequencer"
 license = "AGPL-3.0-or-later"
+
+[workspace.dependencies]
+dirs = "6"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+
+# Die Standalone-App. Paketname und Programmname bleiben, damit Installer,
+# Dateizuordnung und CI-Artefakte unverändert weiterarbeiten.
+[package]
+name = "klaus-sequencer-58"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "K.L.A.U.S. Sequencer 58 – polyphonic cosmic MIDI step sequencer"
+license.workspace = true
 
 [lib]
 name = "klaus_sequencer_58"
@@ -15,13 +31,14 @@ name = "klaus-sequencer-58"
 path = "src/main.rs"
 
 [dependencies]
-dirs = "6"
+dirs.workspace = true
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
 image = { version = "0.25.8", default-features = false, features = ["png"] }
+klaus-core = { path = "crates/klaus-core" }
 midir = "0.11.1"
 rfd = "0.15.4"
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.145"
+serde.workspace = true
+serde_json.workspace = true
 
 [build-dependencies]
 winresource = "0.1.34"

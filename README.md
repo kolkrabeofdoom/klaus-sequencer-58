@@ -668,19 +668,31 @@ K.L.A.U.S. trennt musikalische Daten, Timing, MIDI, Persistenz und Oberfläche:
 
 ### Quellmodule
 
+Seit v1.2 ist K.L.A.U.S. ein Cargo-Workspace. Der musikalische Kern ist ein eigenes Crate ohne Oberfläche und ohne MIDI-Ports, damit Standalone-App und späteres Plug-in denselben Kern nutzen.
+
+**`crates/klaus-core`**: der Kern (Abhängigkeiten nur `serde`, `serde_json`, `dirs`)
+
 | Modul | Verantwortung |
 |---|---|
-| `src/model.rs` | serialisierbare musikalische Daten, Ketten und Patterns |
-| `src/engine.rs` | Step-Fortschritt, Richtungen, Skip-Logik, Swing und Probability |
+| `model.rs` | serialisierbare musikalische Daten, Ketten und Patterns |
+| `engine.rs` | Step-Fortschritt, Richtungen, Skip-Logik, Swing, Probability und Bedingungen |
+| `transport.rs` | Transportzeit in 24 PPQN, MIDI-Clock-Modi, quantisierte Szenenwechsel, Performance Capture sowie Take-, Song- und Timeline-Wiedergabe |
+| `arpeggiator.rs` | Live-Arpeggiator: Notenvorrat, Latch, Sequenzaufbau und zeitgenaue Arp-Noten |
+| `generator.rs`, `scene_generator.rs` | Reihen- und Szenengenerator mit Rollen, Harmonie und Energie |
+| `midi_export.rs`, `midi_import.rs` | Standard-MIDI-Dateien schreiben (Type 0/1, mit Validator) und lesen |
+| `persistence.rs`, `library.rs`, `presets.rs` | Projektdateien, Autosave, Einstellungen, Projektbrowser-Daten, Arp-Presets und Geräteprofile |
+| `step_edit.rs`, `take_edit.rs` | Bearbeiten von Step-Bereichen und Performance-Takes |
+
+**Wurzel-Crate `klaus-sequencer-58`**: die Standalone-App
+
+| Modul | Verantwortung |
+|---|---|
 | `src/sequencer.rs` | eigener Sequencer-Thread: plant Step- und Arp-Noten, Clock-Pulse und Panic 25 ms im Voraus mit exakten Zeitpunkten; wertet eingehende Clock im Follower-Modus aus |
-| `src/arpeggiator.rs` | Live-Arpeggiator: Notenvorrat, Latch, Sequenzaufbau und zeitgenaue Arp-Noten |
-| `src/transport.rs` | Transportzeit in 24 PPQN, MIDI-Clock-Modi, quantisierte Szenenwechsel, Performance Capture sowie Take-, Song- und Timeline-Wiedergabe; ohne Fenster- und MIDI-Port-Abhängigkeit |
-| `src/midi.rs` | Ein-/Ausgänge, Scheduler, Note-On/Off und Panic |
-| `src/midi_export.rs` | Standard-MIDI-File-Export (Type 1, 480 PPQ) mit eingebautem Validator |
-| `src/generator.rs` | deterministische, tonale und rollenbasierte Motiverzeugung |
-| `src/persistence.rs` | atomisches Autosave und Wiederherstellung |
-| `src/app/` | egui-Oberfläche: `mod.rs` mit Zustand und Frame-Ablauf, je ein Modul für Leisten, Matrix, Piano-Roll, Inspector, Generator, Szenen-Timeline, Performance, Composer, Info, Projektdateien, Transportbedienung, MIDI-Eingang und gemeinsame Beschriftungen |
+| `src/midi.rs` | MIDI-Ein- und -Ausgänge über midir, Scheduler, Note-On/Off und Panic |
+| `src/app/` | egui-Oberfläche: `mod.rs` mit Zustand und Frame-Ablauf, je ein Modul für Leisten, Matrix, Piano-Roll, Inspector, Generatoren, Szenen-Timeline, Performance, Composer, Import, Projektbrowser, Info und Projektdateien |
 | `src/theme.rs` | Farben, Abstände und visuelle Sprache |
+
+Die App reicht die Kernmodule unter ihren gewohnten Namen weiter (`klaus_sequencer_58::model` usw.). Als Nächstes wandert die Oberfläche in ein eigenes Crate `klaus-ui`, das über eine schmale Schnittstelle mit Ports und Transport spricht; siehe [Plug-in-Konzept](docs/konzept-plugin.md).
 
 ### Timing
 
@@ -729,9 +741,9 @@ target\release\klaus-sequencer-58.exe
 ### Tests und statische Prüfung
 
 ```powershell
-cargo test
-cargo clippy --all-targets --all-features -- -D warnings
-cargo fmt --check
+cargo test --workspace
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo fmt --all --check
 ```
 
 Die Tests decken unter anderem Kettenvalidierung, Skip-Zyklen, Laufrichtungen, reproduzierbare Probability, Swing, Patternwechsel, Autosave und Arpeggiator-Reihenfolgen ab.
@@ -835,9 +847,9 @@ Bitte bleibt solidarisch, respektvoll und menschenfreundlich. Diskriminierung, M
 Vor einem Pull Request:
 
 ```powershell
-cargo fmt --check
-cargo test
-cargo clippy --all-targets --all-features -- -D warnings
+cargo fmt --all --check
+cargo test --workspace
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
 ## Design- und Namenshinweis

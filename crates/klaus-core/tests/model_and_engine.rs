@@ -1,5 +1,5 @@
-use klaus_sequencer_58::engine::{next_timed_index, probability_hits};
-use klaus_sequencer_58::model::{
+use klaus_core::engine::{next_timed_index, probability_hits};
+use klaus_core::model::{
     ClipTransition, GeneratorRole, PerformanceAction, PerformanceEvent, PerformanceLoop, Project,
     SongClipSource, Step, StepState, TrigCondition,
 };
@@ -357,7 +357,7 @@ fn steps_without_condition_deserialize_from_older_projects() {
 
 #[test]
 fn tr8_profile_matches_the_roland_midi_chart() {
-    use klaus_sequencer_58::model::DeviceProfile;
+    use klaus_core::model::DeviceProfile;
     let tr8 = DeviceProfile::roland_tr8();
     let pitches: Vec<u8> = tr8.drum_notes.iter().map(|note| note.pitch).collect();
     // TR-8 MIDI Implementation Chart 1.10: BD 36, RS 37, SD 38, HC 39, CH 42,
@@ -375,15 +375,14 @@ fn chains_without_device_profile_deserialize_from_older_projects() {
         .as_object_mut()
         .expect("Objekt")
         .remove("device_profile");
-    let chain: klaus_sequencer_58::model::Chain =
-        serde_json::from_value(value).expect("Kette ohne Profil");
+    let chain: klaus_core::model::Chain = serde_json::from_value(value).expect("Kette ohne Profil");
     assert_eq!(chain.device_profile, None);
 }
 
 #[test]
 fn factory_profiles_match_their_sources_and_are_clean() {
-    use klaus_sequencer_58::model::DeviceProfile;
-    use klaus_sequencer_58::presets::factory_device_profiles;
+    use klaus_core::model::DeviceProfile;
+    use klaus_core::presets::factory_device_profiles;
     let pitches = |profile: &DeviceProfile| -> Vec<u8> {
         profile.drum_notes.iter().map(|note| note.pitch).collect()
     };
@@ -452,7 +451,7 @@ fn song_markers_stay_sorted_unique_per_bar_and_named() {
 
 #[test]
 fn automation_curves_interpolate_and_keep_points_sorted() {
-    use klaus_sequencer_58::model::{AutomationLane, controller_name};
+    use klaus_core::model::{AutomationLane, controller_name};
     let mut lane = AutomationLane {
         id: 0,
         chain_id: 0,
