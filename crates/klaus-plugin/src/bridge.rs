@@ -59,6 +59,8 @@ pub struct Bridge {
     /// Noten vom Noten-Eingang der DAW für Aufnahme und Akkordeingabe im Fenster.
     input: ArrayQueue<[u8; 3]>,
     scene_request: AtomicUsize,
+    /// Kette, die im Fenster gewählt ist; auf ihr spielt der Arpeggiator.
+    arp_chain: AtomicUsize,
     panic: AtomicBool,
     release: AtomicBool,
     feedback: Mutex<Feedback>,
@@ -73,6 +75,7 @@ impl Bridge {
             live: ArrayQueue::new(LIVE_CAPACITY),
             input: ArrayQueue::new(INPUT_CAPACITY),
             scene_request: AtomicUsize::new(NO_SCENE),
+            arp_chain: AtomicUsize::new(NO_SCENE),
             panic: AtomicBool::new(false),
             release: AtomicBool::new(false),
             feedback: Mutex::new(Feedback::default()),
@@ -94,6 +97,18 @@ impl Bridge {
 
     pub fn take_live(&self) -> Option<([u8; 3], u8)> {
         self.live.pop()
+    }
+
+    /// Kette für den Arpeggiator: die im Fenster gewählte, bei geschlossenem
+    /// oder nie geöffnetem Fenster die erste mit eingeschaltetem Arpeggiator.
+    pub fn arp_chain(&self, project: &Project) -> Option<usize> {
+        match self.arp_chain.load(Ordering::Acquire) {
+            NO_SCENE => project
+                .chains
+                .iter()
+                .position(|chain| chain.arpeggiator.enabled),
+            index => Some(index),
+        }
     }
 
     pub fn take_scene_request(&self) -> Option<usize> {
@@ -229,6 +244,9 @@ impl Host for PluginHost {
     }
 
     fn end_frame(&mut self, engine: Engine<'_>) {
+        self.bridge
+            .arp_chain
+            .store(engine.arp.chain.unwrap_or(NO_SCENE), Ordering::Release);
         // Aufräumen, was der Audio-Thread abgegeben hat.
         while self.bridge.retired.pop().is_some() {}
         if *engine.project != self.last_sent {

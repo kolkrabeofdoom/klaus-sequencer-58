@@ -13,11 +13,13 @@ use nice_plug::prelude::*;
 
 use klaus_core::model::{LANE_COUNT, Project};
 
+pub mod arp;
 pub mod bridge;
 pub mod editor;
 pub mod player;
 pub mod store;
 
+use arp::{ArpRunner, InputNote};
 use bridge::{Bridge, Feedback};
 use player::{Block, OutEvent, Player};
 use store::{ProjectStore, start_project};
@@ -33,6 +35,10 @@ pub struct Klaus {
     /// Vorab reservierte Puffer, damit der Audio-Thread nicht allokiert.
     generated: Vec<OutEvent>,
     merged: Vec<PluginNoteEvent<Self>>,
+    incoming: Vec<PluginNoteEvent<Self>>,
+    inputs: Vec<InputNote>,
+    /// Der Arpeggiator, gefüttert vom Noten-Eingang der DAW.
+    arp: ArpRunner,
     /// Zuletzt gesehener Wert des Szenen-Parameters; nur Änderungen starten.
     last_scene_param: i32,
 }
@@ -111,6 +117,9 @@ impl Default for Klaus {
             editor_state: editor::default_state(),
             generated: Vec::with_capacity(1024),
             merged: Vec::with_capacity(2048),
+            incoming: Vec::with_capacity(1024),
+            inputs: Vec::with_capacity(1024),
+            arp: ArpRunner::default(),
             last_scene_param: 0,
         }
     }
@@ -208,6 +217,50 @@ impl Plugin for Klaus {
         };
 
         self.generated.clear();
+        // Eingang zuerst lesen: Der Arpeggiator braucht seine Noten mit
+        // Sample-Position, das Fenster bekommt sie für die Aufnahme.
+        self.incoming.clear();
+        self.inputs.clear();
+        while let Some(event) = context.next_event() {
+            match event {
+                NoteEvent::NoteOn {
+                    timing,
+                    channel: Channel::Number(channel),
+                    key: Key::Number(key),
+                    velocity,
+                    ..
+                } => {
+                    let velocity = ((velocity * 127.0).round() as u8).clamp(1, 127);
+                    let key = key.min(127);
+                    self.bridge
+                        .push_input([0x90 | (channel & 0x0F), key, velocity]);
+                    self.inputs.push(InputNote {
+                        timing,
+                        on: true,
+                        pitch: key,
+                        velocity,
+                    });
+                }
+                NoteEvent::NoteOff {
+                    timing,
+                    channel: Channel::Number(channel),
+                    key: Key::Number(key),
+                    ..
+                } => {
+                    let key = key.min(127);
+                    self.bridge.push_input([0x80 | (channel & 0x0F), key, 0]);
+                    self.inputs.push(InputNote {
+                        timing,
+                        on: false,
+                        pitch: key,
+                        velocity: 0,
+                    });
+                }
+                _ => {}
+            }
+            self.incoming.push(event);
+        }
+
         // Hat die DAW einen gespeicherten Zustand geladen, wartet ein neuer
         // Player: Noten des alten beenden, dann tauschen.
         if let Some(mut fresh) = self.params.project.take_pending() {
@@ -228,6 +281,7 @@ impl Plugin for Klaus {
         }
         if self.bridge.take_panic() {
             self.player.release_notes(&mut self.generated);
+            self.arp.clear(&mut self.generated);
             for channel in 0..16 {
                 self.generated.push(OutEvent {
                     timing: 0,
@@ -235,7 +289,9 @@ impl Plugin for Klaus {
                 });
             }
         } else if self.bridge.take_release() {
+            // Weiche Panik und „Latch leeren“ aus dem Fenster.
             self.player.release_notes(&mut self.generated);
+            self.arp.clear(&mut self.generated);
         }
         // Szenen aus Fenster und Automation, Parameter der DAW.
         if let Some(scene) = self.bridge.take_scene_request() {
@@ -258,6 +314,30 @@ impl Plugin for Klaus {
             }
         }
         self.player.process(&block, &mut self.generated);
+
+        // Arpeggiator auf der gewählten Kette: Er bekommt die Eingangsnoten,
+        // und die gehen dann nicht zusätzlich durch.
+        let arp_chain = self.bridge.arp_chain(&self.player.project);
+        let arp_active = ArpRunner::active(&self.player.project, arp_chain);
+        // Gehaltene Tasten merkt er sich immer, wie in der App; spielen tut
+        // er nur, wenn er auf der Kette eingeschaltet ist.
+        self.arp.process(
+            &self.player.project,
+            arp_chain,
+            &self.inputs,
+            block.samples,
+            block.sample_rate,
+            &mut self.generated,
+        );
+        // Alles Eigene zeitlich ordnen; instabil, aber mit eindeutigem
+        // Schlüssel, weil die stabile Sortierung Speicher anfordern würde.
+        self.generated.sort_unstable_by_key(|event| {
+            (
+                event.timing,
+                event.data[0] & 0xF0 == 0x90 && event.data[2] > 0,
+                event.data,
+            )
+        });
         self.bridge.publish(Feedback {
             active_scene: self.player.project.active_scene,
             queued_scene: self.player.transport.queued_scene,
@@ -275,27 +355,13 @@ impl Plugin for Klaus {
             .copied()
             .filter_map(to_note_event)
             .peekable();
-        while let Some(incoming) = context.next_event() {
-            // Noten vom Eingang auch ins Fenster, für Aufnahme und Akkorde.
-            match incoming {
-                NoteEvent::NoteOn {
-                    channel: Channel::Number(channel),
-                    key: Key::Number(key),
-                    velocity,
-                    ..
-                } => self.bridge.push_input([
-                    0x90 | (channel & 0x0F),
-                    key.min(127),
-                    ((velocity * 127.0).round() as u8).clamp(1, 127),
-                ]),
-                NoteEvent::NoteOff {
-                    channel: Channel::Number(channel),
-                    key: Key::Number(key),
-                    ..
-                } => self
-                    .bridge
-                    .push_input([0x80 | (channel & 0x0F), key.min(127), 0]),
-                _ => {}
+        for incoming in self.incoming.drain(..) {
+            let is_note = matches!(
+                incoming,
+                NoteEvent::NoteOn { .. } | NoteEvent::NoteOff { .. }
+            );
+            if arp_active && is_note {
+                continue;
             }
             while let Some(own) = generated.next_if(|own| own.timing() < incoming.timing()) {
                 self.merged.push(own);

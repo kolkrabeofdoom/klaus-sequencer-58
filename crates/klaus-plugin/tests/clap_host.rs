@@ -8,9 +8,10 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use clack_extensions::state::PluginState;
+use clack_host::events::event_types::{NoteOffEvent, NoteOnEvent};
 use clack_host::events::event_types::{TransportEvent, TransportFlags};
 use clack_host::events::spaces::CoreEventSpace;
-use clack_host::events::{EventFlags, EventHeader};
+use clack_host::events::{EventFlags, EventHeader, Match, Pckn};
 use clack_host::prelude::*;
 use clack_host::utils::{BeatTime, SecondsTime};
 
@@ -192,7 +193,19 @@ static ENTRY_LOCK: Mutex<()> = Mutex::new(());
 /// Was das geladene Plug-in über CLAP ausgibt. `state` ist ein gespeicherter
 /// Plug-in-Zustand, den der Host wie beim Öffnen eines DAW-Projekts lädt;
 /// `saved` bekommt den Zustand nach der Session.
+/// Eine Taste am Eingang: (Block, Sample im Block, an?, Taste).
+type KeyPress = (usize, u32, bool, u8);
+
 fn through_clap(session: &[Step], state: Option<&[u8]>, saved: Option<&mut Vec<u8>>) -> Vec<Note> {
+    through_clap_with_input(session, state, saved, &[])
+}
+
+fn through_clap_with_input(
+    session: &[Step],
+    state: Option<&[u8]>,
+    saved: Option<&mut Vec<u8>>,
+    keys: &[KeyPress],
+) -> Vec<Note> {
     let _serial = ENTRY_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -245,16 +258,27 @@ fn through_clap(session: &[Step], state: Option<&[u8]>, saved: Option<&mut Vec<u
     ];
     let mut input_ports = AudioPorts::with_capacity(2, 1);
     let mut output_ports = AudioPorts::with_capacity(2, 1);
-    let input_events_buffer = EventBuffer::new();
+    let mut input_events_buffer = EventBuffer::new();
     let mut output_events_buffer = EventBuffer::new();
 
     let mut notes = Vec::new();
     let mut start = 0_u64;
     let mut steady_time = 0_u64;
-    for step in session {
+    for (block_index, step) in session.iter().enumerate() {
         let frames = step.block.samples as usize;
         let transport = transport_event(&step.block);
         output_events_buffer.clear();
+        input_events_buffer.clear();
+        for &(block, time, on, key) in keys {
+            if block == block_index {
+                let pckn = Pckn::new(0u16, 0u16, u16::from(key), Match::All);
+                if on {
+                    input_events_buffer.push(&NoteOnEvent::new(time, pckn, 0.7));
+                } else {
+                    input_events_buffer.push(&NoteOffEvent::new(time, pckn, 0.0));
+                }
+            }
+        }
         let input_events = InputEvents::from_buffer(&input_events_buffer);
         let mut output_events = OutputEvents::from_buffer(&mut output_events_buffer);
         let input = input_ports.with_input_buffers([AudioPortBuffer {
@@ -407,4 +431,60 @@ fn write_state(state: &serde_json::Value) -> Vec<u8> {
     let mut bytes = (json.len() as u64).to_le_bytes().to_vec();
     bytes.extend(json);
     bytes
+}
+
+/// Arpeggiator im geladenen Plug-in: Eine gehaltene Taste am Eingang wird
+/// arpeggiert statt durchgereicht, die erste Arp-Note sitzt auf dem Sample
+/// der Taste, danach im Raster der Arp-Teilung.
+#[test]
+fn keys_at_the_input_drive_the_arpeggiator() {
+    let mut project = demo_project();
+    let settings = &mut project.chains[0].arpeggiator;
+    settings.enabled = true;
+    settings.mode = klaus_core::model::ArpMode::Up;
+    settings.octaves = 2;
+    settings.ratchets = 1;
+    settings.division = klaus_core::model::StepDivision::Sixteenth;
+    project.bpm = 120.0;
+    // Alle Reihen stumm, damit nur der Arpeggiator spielt.
+    for lane in &mut project.lanes {
+        lane.muted = true;
+    }
+    let mut fresh_state = Vec::new();
+    through_clap(&session()[..1], None, Some(&mut fresh_state));
+    let mut state = read_state(&fresh_state);
+    state["fields"]["project"] =
+        serde_json::Value::String(serde_json::to_string(&project.to_json().unwrap()).unwrap());
+    let state = write_state(&state);
+
+    // DAW steht, Blöcke zu 512 Samples; Taste 60 in Block 2 bei Sample 37.
+    let stopped: Vec<Step> = (0..60)
+        .map(|_| Step {
+            block: Block {
+                playing: false,
+                tempo: Some(120.0),
+                pos_beats: Some(0.0),
+                loop_beats: None,
+                samples: 512,
+                sample_rate: RATE,
+            },
+        })
+        .collect();
+    let channel = project.chains[0].route.channel.clamp(1, 16) - 1;
+    let notes = through_clap_with_input(&stopped, Some(&state), None, &[(2, 37, true, 60)]);
+    let ons: Vec<(u64, u8)> = notes
+        .iter()
+        .filter(|note| note.1)
+        .map(|note| (note.0, note.3))
+        .collect();
+    assert!(ons.len() >= 4, "{ons:?}");
+    assert!(
+        notes.iter().all(|note| note.2 == channel),
+        "Arp spielt auf dem Kanal der Kette"
+    );
+    // Sechzehntel bei 120 BPM sind 6000 Samples, zwei Oktaven: 60, 72, 60, ...
+    for (index, (at, key)) in ons.iter().enumerate() {
+        assert_eq!(*at, 2 * 512 + 37 + index as u64 * 6000, "Arp-Note {index}");
+        assert_eq!(*key, [60, 72][index % 2]);
+    }
 }
