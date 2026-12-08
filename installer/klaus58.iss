@@ -3,9 +3,13 @@
 ; Installiert pro Benutzer ohne Adminrechte nach %LOCALAPPDATA%\Programs,
 ; legt Startmenü-Eintrag, optional eine Desktop-Verknüpfung und die
 ; Dateizuordnung für .klaus58 an und kopiert Beispielprojekte nach
-; Dokumente\KLAUS Sequencer 58\Beispiele.
+; Dokumente\KLAUS Sequencer 58\Beispiele. Auf Wunsch kommt das CLAP-Plug-in
+; dazu: pro Benutzer nach %LOCALAPPDATA%\Programs\Common\CLAP, bei
+; Installation für alle Benutzer nach C:\Program Files\Common Files\CLAP,
+; wo auch Zrythm 1.x und FL Studio suchen.
 ;
-; Bauen (aus dem Repository-Wurzelordner, nach cargo build --release):
+; Bauen (aus dem Repository-Wurzelordner, nach cargo build --release und
+; cargo build --release -p klaus-plugin):
 ;   iscc /DAppVersion=0.13.0 installer\klaus58.iss
 
 #ifndef AppVersion
@@ -58,15 +62,22 @@ de.ExamplesTask=Beispielprojekte nach Dokumente\KLAUS Sequencer 58\Beispiele kop
 en.ExamplesTask=Copy example projects to Documents\KLAUS Sequencer 58\Beispiele
 de.ProjectFile=K.L.A.U.S.-Projekt
 en.ProjectFile=K.L.A.U.S. project
+de.ClapGroup=Plug-in für DAWs:
+en.ClapGroup=Plug-in for DAWs:
+de.ClapTask=CLAP-Plug-in installieren (für Zrythm und FL Studio die Installation für alle Benutzer wählen)
+en.ClapTask=Install the CLAP plug-in (choose the installation for all users for Zrythm and FL Studio)
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "fileassoc"; Description: "{cm:AssocTask}"; GroupDescription: "{cm:AssocGroup}"
 Name: "examples"; Description: "{cm:ExamplesTask}"
+Name: "clapplugin"; Description: "{cm:ClapTask}"; GroupDescription: "{cm:ClapGroup}"
 
 [Files]
 Source: "..\target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+; Eine .clap-Datei ist unter Windows die umbenannte DLL des Plug-ins.
+Source: "..\target\release\klaus_plugin.dll"; DestDir: "{code:ClapDir}"; DestName: "KLAUS-Sequencer-58.clap"; Tasks: clapplugin; Flags: ignoreversion
 ; Beispiele gehören danach der Person: nie überschreiben, nie mitdeinstallieren.
 Source: "beispiele\*.klaus58"; DestDir: "{userdocs}\KLAUS Sequencer 58\Beispiele"; Tasks: examples; Flags: onlyifdoesntexist uninsneveruninstall
 
@@ -85,3 +96,14 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; Val
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// CLAP-Ordner nach Installationsart: pro Benutzer ohne Adminrechte, für alle
+// Benutzer im gemeinsamen Ordner, den jede DAW kennt.
+function ClapDir(Param: String): String;
+begin
+  if IsAdminInstallMode then
+    Result := ExpandConstant('{commoncf64}\CLAP')
+  else
+    Result := ExpandConstant('{localappdata}\Programs\Common\CLAP');
+end;

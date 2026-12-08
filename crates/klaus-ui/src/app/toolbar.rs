@@ -29,16 +29,23 @@ impl KlausApp {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         ui.add_space(18.0);
                         if !self.standalone {
-                            // Im Plug-in starten, stoppen und takten die DAW.
+                            // Im Plug-in starten, stoppen und takten die DAW;
+                            // die Zeile darüber meldet der Host.
                             ui.label(
-                                RichText::new(if self.transport.engine.playing {
-                                    "IM TAKT DER DAW · LÄUFT"
-                                } else {
-                                    "IM TAKT DER DAW · WARTET"
-                                })
-                                .color(theme::CYAN)
-                                .strong(),
+                                RichText::new(&self.clock_status)
+                                    .color(theme::CYAN)
+                                    .strong(),
                             );
+                            if let Some(mut free_run) = self.host.free_run()
+                                && ui
+                                    .checkbox(&mut free_run, "FREI LAUFEN")
+                                    .on_hover_text(
+                                        "Steht die DAW, spielt Klaus im zuletzt gemeldeten Tempo weiter; startet sie, übernimmt sie wieder",
+                                    )
+                                    .changed()
+                            {
+                                self.host.set_free_run(free_run);
+                            }
                             return;
                         }
                         let play_label = if self.transport.engine.playing {

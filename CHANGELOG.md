@@ -5,13 +5,21 @@
 - Plug-in-Konzept in `docs/konzept-plugin.md`: CLAP zuerst, VST3 danach, nice-plug als Framework, Timing im Host-Takt, Workspace-Umbau als Vorstufe
 - Fahrplan um v1.2 (Umbau), v2.0 (CLAP-Plug-in) und v2.1 (VST3) ergänzt
 
+### v2.0, Etappe 5 – Klaus läuft frei und zieht ein
+
+- „Frei laufen“: Steht die DAW, spielt Klaus im zuletzt gemeldeten Tempo nahtlos im Raster weiter; startet sie wieder, übernimmt sie und Klaus setzt sich auf ihre Position. Als DAW-Regler automatisierbar und im Plug-in-Fenster als Schalter neben der Statuszeile, die jetzt auch das Tempo zeigt („IM TAKT DER DAW · 120.0 BPM“ bzw. „LÄUFT FREI · …“)
+- Neuer Host-Test: Eine DAW-Pause mit „Frei laufen“ klingt Note für Note so, als liefe die DAW einfach weiter
+- Installer: neue Aufgabe „CLAP-Plug-in installieren“. Pro Benutzer landet es in `%LOCALAPPDATA%\Programs\Common\CLAP`, bei Installation für alle Benutzer (Auswahl am Anfang des Installers) in `C:\Program Files\Common Files\CLAP`, wo auch Zrythm 1.x und FL Studio suchen
+- Releases bekommen ab 2.0 zusätzlich die `.clap`-Datei mit Prüfsumme und Build-Attestation; der Windows-Build baut das Plug-in für den Installer mit
+- Im Plug-in zeigt die Oberfläche bei Projekten im Follower-Modus nicht mehr „WARTE AUF MIDI CLOCK“
+
 ### v2.0, Etappe 4b – Klaus arpeggiert für die DAW
 
 - Arpeggiator im Plug-in: Tasten vom Noten-Eingang der DAW speisen den Arpeggiator der im Fenster gewählten Kette direkt im Audio-Thread, auf das Sample genau und auch bei geschlossenem Fenster (dann spielt er auf der ersten Kette mit eingeschaltetem Arp). Ist der Arp an, werden die Tasten nicht zusätzlich durchgereicht
 - `LiveArp` hält Tasten, Latch, Reihenfolge und Anschläge in festen Feldern statt in Mengen und Maps und fordert so keinen Speicher an. Ein Test spielt ihn gegen den Arpeggiator der App in allen fünf Modi, mit und ohne Latch, mit bis zu vier Oktaven und drei Ratchets: Note für Note gleich
 - „Latch leeren“, weiche Panik und Panik aus dem Fenster erreichen auch den Arpeggiator
 - Neuer Host-Test: Eine Taste am Eingang des geladenen Plug-ins startet den Arp genau an ihrem Sample, danach im Sechzehntelraster über zwei Oktaven
-- Weiter offen für 2.0: „Frei laufen“ und die Installer-Option
+- Weiter offen für 2.0: „Frei laufen“ und die Installer-Option (folgen in Etappe 5)
 
 ### v2.0, Etappe 4 – Klaus spielt live mit
 

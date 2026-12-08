@@ -580,7 +580,7 @@ impl KlausApp {
         self.sync_ui_zoom(ctx);
         self.capture_history_change();
         self.autosave_if_needed();
-        if self.project.midi_clock_mode == MidiClockMode::Follower {
+        if self.standalone && self.project.midi_clock_mode == MidiClockMode::Follower {
             if self
                 .last_external_clock
                 .is_none_or(|last| last.elapsed() > Duration::from_secs(1))

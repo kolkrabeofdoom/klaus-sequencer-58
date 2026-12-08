@@ -488,3 +488,62 @@ fn keys_at_the_input_drive_the_arpeggiator() {
         assert_eq!(*key, [60, 72][index % 2]);
     }
 }
+
+/// „Frei laufen“: Hält die DAW an, spielt Klaus nahtlos im Raster weiter;
+/// startet sie wieder bei Takt 1, setzt er sich dorthin.
+#[test]
+fn free_run_keeps_playing_while_the_daw_stands() {
+    let mut fresh_state = Vec::new();
+    through_clap(&session()[..1], None, Some(&mut fresh_state));
+    let mut state = read_state(&fresh_state);
+    let params = state["params"]
+        .as_object_mut()
+        .expect("Parameter im Zustand");
+    let free_run = params.get_mut("free_run").expect("Regler „Frei laufen“");
+    *free_run = serde_json::json!({ "bool": true });
+    let state = write_state(&state);
+
+    let block = |playing: bool, beats: f64| Step {
+        block: Block {
+            playing,
+            tempo: Some(120.0),
+            pos_beats: Some(beats),
+            loop_beats: None,
+            samples: 500,
+            sample_rate: RATE,
+        },
+    };
+    let beats_per_block = 500.0 / RATE * 2.0;
+    let mut session = Vec::new();
+    for index in 0..100 {
+        session.push(block(true, f64::from(index) * beats_per_block));
+    }
+    // DAW steht; ihr Abspielkopf bleibt stehen.
+    for _ in 0..200 {
+        session.push(block(false, 100.0 * beats_per_block));
+    }
+    for index in 0..100 {
+        session.push(block(true, f64::from(index) * beats_per_block));
+    }
+
+    // Erwartet: als liefe die DAW in der Pause einfach weiter.
+    let mut continuous = session.clone();
+    for (index, step) in continuous.iter_mut().enumerate().skip(100).take(200) {
+        step.block.playing = true;
+        step.block.pos_beats = Some(index as f64 * beats_per_block);
+    }
+    let mut expected = expected(&continuous, demo_project());
+    let mut actual = through_clap(&session, Some(&state), None);
+    expected.sort();
+    actual.sort();
+    let pause = 100 * 500..300 * 500;
+    assert!(
+        actual
+            .iter()
+            .filter(|note| note.1 && pause.contains(&note.0))
+            .count()
+            > 20,
+        "in der Pause spielt Klaus weiter"
+    );
+    assert_eq!(actual, expected);
+}
