@@ -5,6 +5,14 @@
 - Plug-in-Konzept in `docs/konzept-plugin.md`: CLAP zuerst, VST3 danach, nice-plug als Framework, Timing im Host-Takt, Workspace-Umbau als Vorstufe
 - Fahrplan um v1.2 (Umbau), v2.0 (CLAP-Plug-in) und v2.1 (VST3) ergänzt
 
+### v2.0, Etappe 4b – Klaus arpeggiert für die DAW
+
+- Arpeggiator im Plug-in: Tasten vom Noten-Eingang der DAW speisen den Arpeggiator der im Fenster gewählten Kette direkt im Audio-Thread, auf das Sample genau und auch bei geschlossenem Fenster (dann spielt er auf der ersten Kette mit eingeschaltetem Arp). Ist der Arp an, werden die Tasten nicht zusätzlich durchgereicht
+- `LiveArp` hält Tasten, Latch, Reihenfolge und Anschläge in festen Feldern statt in Mengen und Maps und fordert so keinen Speicher an. Ein Test spielt ihn gegen den Arpeggiator der App in allen fünf Modi, mit und ohne Latch, mit bis zu vier Oktaven und drei Ratchets: Note für Note gleich
+- „Latch leeren“, weiche Panik und Panik aus dem Fenster erreichen auch den Arpeggiator
+- Neuer Host-Test: Eine Taste am Eingang des geladenen Plug-ins startet den Arp genau an ihrem Sample, danach im Sechzehntelraster über zwei Oktaven
+- Weiter offen für 2.0: „Frei laufen“ und die Installer-Option
+
 ### v2.0, Etappe 4 – Klaus spielt live mit
 
 - Szenen live im Plug-in: Ein Klick in der Szenenleiste startet die Szene im Audio-Thread, sofort bei stehender DAW, sonst an der nächsten Grenze nach der Szenen-Quantisierung des Projekts, genau im Takt der DAW. Das Fenster zieht Szenenwechsel nach, auch die aus einem laufenden Song
@@ -12,7 +20,7 @@
 - Noten vom Eingang der DAW erreichen das offene Fenster: Akkordeingabe, Step-Aufnahme und quantisierte Live-Aufnahme funktionieren im Plug-in. MIDI-Thru der Oberfläche ist dort aus, weil die DAW den Eingang ohnehin durchreicht
 - Auch dabei kein Speicher im Audio-Thread; ein Test startet im Wechsel Szenen, schaltet Reihen stumm und transponiert
 - clap-validator prüft jetzt auch die Parameter; der Szenen-Regler versteht „-“ als Eingabe
-- Noch offen: Arpeggiator aus dem Noten-Eingang. Der Arp hält seine Noten heute in Mengen und Maps, die beim Spielen Speicher anfordern; er wird für den Audio-Thread umgebaut
+- Noch offen: Arpeggiator aus dem Noten-Eingang (folgt in Etappe 4b)
 
 ### v2.0, Etappe 3 – Klaus zeigt Gesicht
 

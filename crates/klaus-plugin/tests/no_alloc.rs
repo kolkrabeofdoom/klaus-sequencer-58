@@ -152,3 +152,45 @@ fn live_scene_launches_mutes_and_transpose_do_not_allocate() {
     pass(&mut player, &mut out);
     assert_eq!(allocations() - before, 0, "Szenen, Stumm und Transposition");
 }
+
+#[test]
+fn arpeggiator_fed_by_input_notes_does_not_allocate() {
+    use klaus_core::model::ArpMode;
+    use klaus_plugin::arp::{ArpRunner, InputNote};
+
+    let mut project = Project::demo();
+    let settings = &mut project.chains[0].arpeggiator;
+    settings.enabled = true;
+    settings.mode = ArpMode::UpDown;
+    settings.octaves = 4;
+    settings.ratchets = 3;
+    let mut runner = ArpRunner::default();
+    let mut out = Vec::with_capacity(4096);
+
+    let pass = |runner: &mut ArpRunner, out: &mut Vec<_>| {
+        for block in 0..2_000_u32 {
+            let pitch = 48 + (block / 50 % 24) as u8;
+            let inputs = [
+                InputNote {
+                    timing: 7,
+                    on: block % 50 == 0,
+                    pitch,
+                    velocity: 90,
+                },
+                InputNote {
+                    timing: 300,
+                    on: false,
+                    pitch: pitch.saturating_sub(1),
+                    velocity: 0,
+                },
+            ];
+            let inputs = if block % 25 == 0 { &inputs[..] } else { &[] };
+            out.clear();
+            runner.process(&project, Some(0), inputs, 512, 48_000.0, out);
+        }
+    };
+    pass(&mut runner, &mut out);
+    let before = allocations();
+    pass(&mut runner, &mut out);
+    assert_eq!(allocations() - before, 0, "Arpeggiator");
+}
