@@ -1,17 +1,13 @@
+//! Standalone-App von K.L.A.U.S. Sequencer 58: Oberfläche, MIDI-Ports und
+//! eigener Sequencer-Thread. Der musikalische Kern liegt in `klaus-core` und
+//! wird hier unter den gewohnten Modulnamen weitergereicht.
+
+pub use klaus_core::{
+    arpeggiator, engine, generator, library, midi_export, midi_import, model, persistence, presets,
+    scene_generator, step_edit, take_edit, transport,
+};
+
 pub mod app;
-pub mod arpeggiator;
-pub mod engine;
-pub mod generator;
-pub mod library;
 pub mod midi;
-pub mod midi_export;
-pub mod midi_import;
-pub mod model;
-pub mod persistence;
-pub mod presets;
-pub mod scene_generator;
 pub mod sequencer;
-pub mod step_edit;
-pub mod take_edit;
 pub mod theme;
-pub mod transport;
