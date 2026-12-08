@@ -92,6 +92,7 @@ In der Standalone-App hat jede Kette einen eigenen Port und Kanal. Im Plug-in gi
 
 - **Bitwig:** Note Receiver auf der Instrumentenspur, Quelle K.L.A.U.S., Kanal filtern
 - **Reaper:** MIDI-Send von der K.L.A.U.S.-Spur, pro Instrument ein Kanal
+- **Zrythm:** K.L.A.U.S. sitzt im MIDI-FX-Platz einer Instrumentenspur und spielt dort das Instrument. Wie sich Plug-in-Noten auf mehrere Instrumentenspuren verteilen lassen, prüft der Prototyp zuerst, weil Zrythm unsere Test-DAW ist
 - **Studio One und FL Studio:** im Prototyp prüfen, wie gut die Weiterleitung von Plug-in-Noten klappt; das ist der unsicherste Punkt
 
 Mehrere Noten-Ausgänge, einer pro Kette, erlaubt CLAP grundsätzlich. Wie gut die einzelnen DAWs damit umgehen, ist sehr unterschiedlich. Deshalb ist das eine spätere Ausbaustufe.
@@ -125,7 +126,7 @@ Es bleibt dieselbe egui-Oberfläche in einem Plug-in-Fenster (baseview), mit die
 
 Der bestehende Installer bekommt ein Häkchen **„CLAP-Plug-in installieren“**. Der CLAP-Standard sieht unter Windows zwei Orte vor: `%COMMONPROGRAMFILES%\CLAP` (braucht Adminrechte) und `%LOCALAPPDATA%\Programs\Common\CLAP` (pro Benutzer). Unser Installer läuft ohne Adminrechte, nimmt also den zweiten. Den finden Bitwig, Reaper und Studio One.
 
-Ein bekannter Stolperstein ist FL Studio: Laut Forum durchsucht es nur den systemweiten CLAP-Ordner. Für FL-Nutzer braucht es also entweder eine Installation mit Adminrechten (Inno Setup kann beim Start fragen) oder den Hinweis, die Datei von Hand zu kopieren. Das kläre ich vor dem Release.
+Zwei Stolpersteine sind bekannt: FL Studio und Zrythm 1.x unter Windows durchsuchen laut Forum bzw. Scan-Protokoll nur den systemweiten Ordner `C:\Program Files\Common Files\CLAP`. Weil Zrythm unsere Test-DAW ist, bekommt der Installer deshalb für das Plug-in eine zweite Möglichkeit: **„Plug-in für alle Benutzer installieren“**. Nur dafür fragt Windows nach Adminrechten, das Programm selbst bleibt eine Installation pro Benutzer. Ob sich in Zrythm zusätzliche Suchpfade eintragen lassen, prüfe ich im Prototyp; dann ginge es auch ohne Admin.
 
 Für VST3 gilt dasselbe mit `%LOCALAPPDATA%\Programs\Common\VST3`, auch hier mit der FL-Studio-Ausnahme.
 
@@ -135,14 +136,15 @@ Die Dateien bleiben unsigniert und bekommen wie Installer und EXE eine Prüfsumm
 
 - **clap-validator** (offizielles Prüfwerkzeug der CLAP-Leute) läuft in der CI gegen jede gebaute `.clap`-Datei.
 - **Ein kleiner Test-Host** auf Basis von `clack-host` lädt das Plug-in in der CI, spielt einen simulierten Transport ab (Tempo, Position, Sprünge, Stopp) und vergleicht die ausgegebenen Noten mit dem, was der MIDI-Export für denselben Song erzeugt. Stimmen beide überein, stimmt das Timing.
-- **Von Hand:** die voll funktionsfähige Testversion von Reaper und die Bitwig-Demo unter Windows.
+- **Von Hand:** **Zrythm** ist die Haupt-Test-DAW. Zrythm 1.x lädt CLAP über das eingebaute Carla, die 2.0-Alpha kann CLAP direkt, ist aber ausdrücklich noch eine Testversion. Die freie Testversion von Zrythm begrenzt unter anderem die Spurenzahl, für unsere Tests reicht das.
+- **Gegenprobe:** Die voll funktionsfähige Testversion von Reaper dient als zweite DAW. Spielt etwas in Zrythm falsch und in Reaper richtig, liegt es eher am Host oder an Carla als an Klaus.
 
 ## Fahrplan
 
 | Version | Name | Inhalt | fertig, wenn … |
 |---|---|---|---|
 | **v1.2** | Klaus räumt auf | egui/eframe 0.32 → 0.37; Workspace mit `klaus-core`, `klaus-ui`, `klaus-app`; Host-Interface für die UI | Standalone-App läuft unverändert, alle Tests grün, CI baut den Workspace |
-| **v2.0-Prototyp** | Klaus hört zu | minimales CLAP-Plug-in: Engine im Host-Takt, ein Noten-Ausgang, noch ohne Oberfläche, mit Test-Host und clap-validator in der CI | eine Demo-Szene spielt in Reaper und Bitwig sample-genau mit, auch über Loop und Sprünge |
+| **v2.0-Prototyp** | Klaus hört zu | minimales CLAP-Plug-in: Engine im Host-Takt, ein Noten-Ausgang, noch ohne Oberfläche, mit Test-Host und clap-validator in der CI | eine Demo-Szene spielt in Zrythm sample-genau mit, auch über Loop und Sprünge; Gegenprobe in Reaper |
 | **v2.0** | Klaus zieht ins Studio | vollständiges CLAP-Plug-in: Oberfläche, Zustand im DAW-Projekt, Arpeggiator aus Noten-Eingang, Host-Parameter, Installer-Option | ein K.L.A.U.S.-Projekt aus der Standalone-App läuft im Plug-in genauso; DAW-Projekt speichern und laden klappt |
 | **v2.1** | Klaus lernt Steinberg | VST3 für Ableton Live und Cubase | dieselben Tests mit VST3, Praxistest in Ableton |
 | später | | mehrere Noten-Ausgänge; „Frei laufen“; Linux (LV2/CLAP) und macOS | |
@@ -172,9 +174,13 @@ Alles ist mit der AGPL vereinbar. Die Lizenzübersicht im README bekommt dafür 
 
 Ein Hinweis am Rand: Die Rust-Audio-Community, die nice-plug pflegt, hat Regeln zu KI-Unterstützung. Sie betreffen Beiträge zu ihren eigenen Repositories und ihren Discord, nicht die Nutzung der Crates. Sollten wir dort Fehler melden oder Korrekturen beisteuern, gilt ihre Richtlinie.
 
+## Entschieden
+
+- **Test-DAW ist Zrythm** (freie Version), Reaper dient als Gegenprobe. Zrythm lädt CLAP, also bleibt es bei CLAP zuerst. VST3 hat keine Eile.
+
 ## Offene Fragen
 
-1. **In welchen DAWs** soll Klaus zuerst laufen? Davon hängt ab, ob VST3 früher kommen muss.
+1. ~~In welchen DAWs soll Klaus zuerst laufen?~~ Zrythm, siehe oben.
 2. **Ein Noten-Ausgang mit Kanälen** als Start, oder ist ein eigener Ausgang je Kette von Anfang an wichtig?
 3. **„Frei laufen“** (Klaus spielt weiter, wenn die DAW steht): gleich in v2.0 oder später?
 4. Soll v1.2 (der Umbau) **als eigenes Release** erscheinen oder erst zusammen mit v2.0?
