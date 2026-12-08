@@ -13,6 +13,7 @@
 - Szenenleiste: In schmalen Fenstern ist das Namensfeld kürzer, und die Szenentasten rücken bei Platzmangel in eine eigene Zeile, statt über den Rand zu ragen
 - großes Piano-Roll-Fenster startet 20 Punkte höher, damit der Notenbereich so groß bleibt wie vorher
 - mindestens Rust 1.95 (Vorgabe von egui 0.37), auch in der CI
+- Linux-Build braucht zusätzlich die Wayland-Header (`libwayland-dev`, `wayland-devel` bzw. `wayland`), README und CI ergänzt
 
 ## 1.1.0 – Klaus bekommt Fingerspitzengefühl (Dezember 2026)
 

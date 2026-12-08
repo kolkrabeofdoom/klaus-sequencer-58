@@ -31,17 +31,15 @@ impl KlausApp {
     /// Startverhalten aus `main`: eine übergebene Projektdatei öffnen (etwa
     /// per Doppelklick im Explorer), sonst auf Wunsch den Browser zeigen.
     pub fn open_at_start(&mut self, path: Option<PathBuf>) {
-        match path {
-            Some(path) => {
-                if self.open_project_path(path) {
-                    self.about_open = false;
-                }
-            }
-            None if self.settings.show_browser_on_start => {
+        let Some(path) = path else {
+            if self.settings.show_browser_on_start {
                 self.about_open = false;
                 self.open_project_browser();
             }
-            None => {}
+            return;
+        };
+        if self.open_project_path(path) {
+            self.about_open = false;
         }
     }
 

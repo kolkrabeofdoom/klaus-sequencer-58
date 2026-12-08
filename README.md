@@ -740,15 +740,15 @@ Die Tests decken unter anderem Kettenvalidierung, Skip-Zyklen, Laufrichtungen, r
 
 K.L.A.U.S. lässt sich unter Linux bauen und starten, und die Tests laufen dort vollständig durch. Ausprobiert ist das bisher unter Arch Linux. Offiziell unterstützt wird Linux noch nicht: Es gibt keine Release-Builds und keinen Installer. Die CI testet und baut aber auch unter Linux (Ubuntu 22.04) und hängt an jeden Lauf das Archiv `KLAUS-Sequencer-58-Linux-x64.tar.gz` mit Binary, Symbol und Beispielprojekten. Für das Binary braucht das System nur `libasound2` bzw. `alsa-lib`, die übliche Desktop-Installationen ohnehin mitbringen.
 
-Für den MIDI-Zugriff über ALSA braucht der Build die ALSA-Header und `pkg-config`:
+Für den MIDI-Zugriff über ALSA braucht der Build die ALSA-Header und `pkg-config`, für die Dateidialoge seit egui 0.37 außerdem die Wayland-Header:
 
 ```bash
 # Debian, Ubuntu
-sudo apt install build-essential pkg-config libasound2-dev
+sudo apt install build-essential pkg-config libasound2-dev libwayland-dev
 # Fedora
-sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel
+sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel wayland-devel
 # Arch
-sudo pacman -S --needed base-devel pkgconf alsa-lib
+sudo pacman -S --needed base-devel pkgconf alsa-lib wayland
 ```
 
 Rust 1.95 oder neuer kommt am einfachsten über [rustup](https://rustup.rs). Danach baut `cargo build --release` wie unter Windows, die ausführbare Datei liegt unter `target/release/klaus-sequencer-58`. Gestartet wird sie so:

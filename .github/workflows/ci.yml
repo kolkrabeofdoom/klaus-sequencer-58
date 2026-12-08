@@ -105,10 +105,10 @@ jobs:
         with:
           toolchain: 1.95
 
-      - name: Install ALSA headers
+      - name: Install ALSA and Wayland headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libwayland-dev
 
       - name: Cache Cargo data
         uses: Swatinem/rust-cache@v2
