@@ -3,10 +3,11 @@
 use super::*;
 
 impl KlausApp {
-    pub(super) fn matrix(&mut self, ctx: &egui::Context) -> (f32, f32) {
-        egui::CentralPanel::default()
+    pub(super) fn matrix(&mut self, root: &mut egui::Ui) -> (f32, f32) {
+        let ctx = &root.ctx().clone();
+        let shown = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::GRAPHITE).inner_margin(12.0))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("CHAIN MATRIX").color(theme::MUTED).size(9.0));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -24,7 +25,7 @@ impl KlausApp {
 
                 // In schmalen Fenstern (etwa 200 % Skalierung) wird die
                 // Reihentaste schmaler, damit alle 16 Steps und M/S passen.
-                let lane_button_width = if ctx.screen_rect().width() < NARROW_WIDTH {
+                let lane_button_width = if ctx.content_rect().width() < NARROW_WIDTH {
                     84.0
                 } else {
                     112.0
@@ -35,7 +36,11 @@ impl KlausApp {
                     .id_salt("chain_matrix_rows")
                     // Während eines Malstrichs scrollt Wischen nicht mit.
                     .scroll_source(egui::containers::scroll_area::ScrollSource {
-                        drag: !painting,
+                        drag: if painting {
+                            egui::containers::scroll_area::DragScroll::Never
+                        } else {
+                            egui::containers::scroll_area::DragScroll::default()
+                        },
                         ..Default::default()
                     })
                     .auto_shrink([false, false])
@@ -259,7 +264,9 @@ impl KlausApp {
                 }
                 (matrix_rows.content_size.y, matrix_rows.inner_rect.height())
             })
-            .inner
+            ;
+        self.matrix_rect = shown.response.rect;
+        shown.inner
     }
 
     /// Malen per Wischen: Der Druck auf einen Step merkt sich den Zielzustand

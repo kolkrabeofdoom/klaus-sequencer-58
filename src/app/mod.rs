@@ -150,6 +150,8 @@ pub struct KlausApp {
     piano_row_zoom: f32,
     /// Laufender Malstrich über die Matrix.
     paint_stroke: Option<PaintStroke>,
+    /// Fläche der Matrix im letzten Bild (für Layout-Tests und Gesten).
+    matrix_rect: egui::Rect,
     recent_cards: Vec<ProjectCard>,
     folder_cards: Vec<ProjectCard>,
     /// Wartet auf die Antwort, was mit ungesicherten Änderungen geschieht.
@@ -403,6 +405,7 @@ impl KlausApp {
             piano_roll_collapsed: None,
             piano_row_zoom: 1.0,
             paint_stroke: None,
+            matrix_rect: egui::Rect::NOTHING,
             recent_cards: Vec::new(),
             folder_cards: Vec::new(),
             pending_request: None,
@@ -471,7 +474,7 @@ impl KlausApp {
 }
 
 impl eframe::App for KlausApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Projekt und Transport für die Dauer dieses Frames vom Sequencer-Thread
         // ausleihen. Der Thread wartet so lange; dank Vorausplanung ist das nicht
         // hörbar, solange ein Frame kürzer ist als die Vorausplanung.
@@ -484,7 +487,7 @@ impl eframe::App for KlausApp {
             self.clock_status = status;
         }
         self.last_external_clock = shared.last_external_clock;
-        self.frame(ctx);
+        self.frame(ui);
         self.arp.chain = self.selected_chain_index();
         std::mem::swap(&mut self.project, &mut shared.project);
         std::mem::swap(&mut self.transport, &mut shared.transport);
@@ -511,7 +514,7 @@ impl KlausApp {
 /// Kompaktes Layout für kleine logische Fenster, etwa Convertibles bei 150
 /// oder 200 % Skalierung.
 fn is_compact(ctx: &egui::Context) -> bool {
-    ctx.screen_rect().height() < COMPACT_HEIGHT
+    ctx.content_rect().height() < COMPACT_HEIGHT
 }
 
 impl KlausApp {
@@ -547,7 +550,8 @@ impl KlausApp {
         }
     }
 
-    fn frame(&mut self, ctx: &egui::Context) {
+    fn frame(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
         self.poll_midi_events();
         let save_as = ctx.input(|input| {
             input.modifiers.command && input.modifiers.shift && input.key_pressed(egui::Key::S)
@@ -598,15 +602,15 @@ impl KlausApp {
             ctx.request_repaint();
         }
 
-        self.top_bar(ctx);
-        self.project_bar(ctx);
+        self.top_bar(root);
+        self.project_bar(root);
         if !is_compact(ctx) || self.midi_bar_open {
-            self.midi_bar(ctx);
+            self.midi_bar(root);
         }
-        self.scenes_bar(ctx);
-        self.piano_roll(ctx);
-        self.inspector(ctx);
-        self.matrix(ctx);
+        self.scenes_bar(root);
+        self.piano_roll(root);
+        self.inspector(root);
+        self.matrix(root);
         self.piano_roll_window(ctx);
         self.generator_window(ctx);
         self.performance_window(ctx);
@@ -630,6 +634,28 @@ impl Drop for KlausApp {
 
 #[cfg(test)]
 mod tests {
+    /// egui 0.37 verlangt, dass Textur-Änderungen verarbeitet werden; Tests
+    /// zeichnen nichts, also werden sie hier verworfen.
+    trait RunTest {
+        fn run_test(
+            &self,
+            input: eframe::egui::RawInput,
+            run_ui: impl FnMut(&mut eframe::egui::Ui),
+        ) -> eframe::egui::FullOutput;
+    }
+
+    impl RunTest for eframe::egui::Context {
+        fn run_test(
+            &self,
+            input: eframe::egui::RawInput,
+            run_ui: impl FnMut(&mut eframe::egui::Ui),
+        ) -> eframe::egui::FullOutput {
+            let mut output = self.run_ui(input, run_ui);
+            output.textures_delta.clear();
+            output
+        }
+    }
+
     use super::labels::performance_position_label;
     use crate::model::{DeviceProfile, DrumNote};
     use crate::transport::quantization_boundary_crossed;
@@ -665,11 +691,12 @@ mod tests {
                 };
                 // Include the first frame and subsequent stabilized frames.
                 for _ in 0..3 {
-                    let output = ctx.run(input.clone(), |ctx| {
-                        app.top_bar(ctx);
-                        app.project_bar(ctx);
-                        app.midi_bar(ctx);
-                        app.scenes_bar(ctx);
+                    let output = ctx.run_test(input.clone(), |ui| {
+                        let ctx = &ui.ctx().clone();
+                        app.top_bar(ui);
+                        app.project_bar(ui);
+                        app.midi_bar(ui);
+                        app.scenes_bar(ui);
                         let mut bottom = 0.0;
                         for (id, minimum) in [
                             ("top_bar", 68.0),
@@ -679,15 +706,15 @@ mod tests {
                         ] {
                             let rect = eframe::egui::containers::panel::PanelState::load(
                                 ctx,
-                                eframe::egui::Id::new(id),
+                                ui.scope_id().with_salt(eframe::egui::IdSalt::new(id)),
                             )
                             .unwrap()
-                            .rect;
+                            .outer_rect;
                             assert!(rect.height() >= minimum, "{id}: {rect:?}");
                             assert!(rect.top() >= bottom, "overlapping panel {id}");
                             bottom = rect.bottom();
                         }
-                        assert!(ctx.available_rect().height() > 0.0);
+                        assert!(ui.available_rect_before_wrap().height() > 0.0);
                     });
                     for shape in output.shapes {
                         if let eframe::egui::epaint::Shape::Rect(rect) = shape.shape
@@ -731,14 +758,14 @@ mod tests {
         };
         let mut matrix_size = (0.0, 0.0);
         for _ in 0..3 {
-            let _ = ctx.run(input.clone(), |ctx| {
-                app.top_bar(ctx);
-                app.project_bar(ctx);
-                app.midi_bar(ctx);
-                app.scenes_bar(ctx);
-                app.piano_roll(ctx);
-                app.inspector(ctx);
-                matrix_size = app.matrix(ctx);
+            let _ = ctx.run_test(input.clone(), |ui| {
+                app.top_bar(ui);
+                app.project_bar(ui);
+                app.midi_bar(ui);
+                app.scenes_bar(ui);
+                app.piano_roll(ui);
+                app.inspector(ui);
+                matrix_size = app.matrix(ui);
             });
         }
 
@@ -775,33 +802,35 @@ mod tests {
             ..Default::default()
         };
         let mut default_size = (0.0, 0.0);
-        let _ = ctx.run(input.clone(), |ctx| {
-            app.top_bar(ctx);
-            app.project_bar(ctx);
-            app.midi_bar(ctx);
-            app.scenes_bar(ctx);
-            default_size = app.piano_roll(ctx);
+        let _ = ctx.run_test(input.clone(), |ui| {
+            app.top_bar(ui);
+            app.project_bar(ui);
+            app.midi_bar(ui);
+            app.scenes_bar(ui);
+            default_size = app.piano_roll(ui);
         });
 
         let requested_height = 560.0;
         let mut resized_size = (0.0, 0.0);
-        let _ = ctx.run(input, |ctx| {
-            app.top_bar(ctx);
-            app.project_bar(ctx);
-            app.midi_bar(ctx);
-            app.scenes_bar(ctx);
+        let _ = ctx.run_test(input, |ui| {
+            let ctx = &ui.ctx().clone();
+            app.top_bar(ui);
+            app.project_bar(ui);
+            app.midi_bar(ui);
+            app.scenes_bar(ui);
             ctx.data_mut(|data| {
                 data.insert_persisted(
-                    eframe::egui::Id::new("piano_roll"),
+                    ui.scope_id()
+                        .with_salt(eframe::egui::IdSalt::new("piano_roll")),
                     eframe::egui::containers::panel::PanelState {
-                        rect: eframe::egui::Rect::from_min_size(
+                        outer_rect: eframe::egui::Rect::from_min_size(
                             eframe::egui::Pos2::ZERO,
                             eframe::egui::vec2(1440.0, requested_height),
                         ),
                     },
                 );
             });
-            resized_size = app.piano_roll(ctx);
+            resized_size = app.piano_roll(ui);
         });
 
         assert!(
@@ -845,7 +874,8 @@ mod tests {
         };
         let mut viewport_height = 0.0;
         for _ in 0..3 {
-            let _ = ctx.run(input.clone(), |ctx| {
+            let _ = ctx.run_test(input.clone(), |ui| {
+                let ctx = &ui.ctx().clone();
                 viewport_height = app.piano_roll_window(ctx).unwrap_or_default();
             });
         }
@@ -853,7 +883,8 @@ mod tests {
 
         app.piano_roll_fullscreen = true;
         for _ in 0..2 {
-            let _ = ctx.run(input.clone(), |ctx| {
+            let _ = ctx.run_test(input.clone(), |ui| {
+                let ctx = &ui.ctx().clone();
                 viewport_height = app.piano_roll_window(ctx).unwrap_or_default();
             });
         }
@@ -943,12 +974,18 @@ mod tests {
                 .or_default()
                 .native_pixels_per_point = Some(scale);
             let mut output = None;
+            let mut root = egui::Id::NULL;
             for _ in 0..3 {
-                output = Some(ctx.run(input.clone(), |ctx| app.frame(ctx)));
+                output = Some(ctx.run_test(input.clone(), |ui| {
+                    root = ui.scope_id();
+                    app.frame(ui);
+                }));
             }
             let output = output.unwrap();
-            // Panelränder dürfen bei krummen Skalierungen um Rundungspixel
-            // überstehen; sichtbar wird davon nichts.
+            // Panelränder dürfen ein paar Punkte überstehen: krumme
+            // Skalierungen runden, und egui 0.37 zählt beim rechten Inspector
+            // den Rand des Scrollbereichs mit. Sichtbar wird davon nichts, der
+            // Inhalt wird am Fensterrand abgeschnitten.
             for id in [
                 "top_bar",
                 "project_bar",
@@ -958,17 +995,19 @@ mod tests {
                 "piano_roll_collapsed",
                 "step_inspector",
             ] {
-                if let Some(state) =
-                    egui::containers::panel::PanelState::load(&ctx, egui::Id::new(id))
-                {
+                if let Some(state) = egui::containers::panel::PanelState::load(
+                    &ctx,
+                    root.with_salt(egui::IdSalt::new(id)),
+                ) {
                     assert!(
-                        state.rect.right() <= size.x + 4.0 && state.rect.bottom() <= size.y + 0.5,
+                        state.outer_rect.right() <= size.x + 6.0
+                            && state.outer_rect.bottom() <= size.y + 1.5,
                         "{name}: {id} ragt heraus: {:?}",
-                        state.rect
+                        state.outer_rect
                     );
                 }
             }
-            let matrix = ctx.available_rect();
+            let matrix = app.matrix_rect;
             assert!(
                 matrix.height() >= matrix_height,
                 "{name}: Matrix nur {} hoch",
@@ -1049,7 +1088,7 @@ mod tests {
         };
         let mut texts = Vec::new();
         for _ in 0..2 {
-            let output = ctx.run(input.clone(), |ctx| app.project_browser_window(ctx));
+            let output = ctx.run_test(input.clone(), |ui| app.project_browser_window(ui.ctx()));
             texts = output
                 .shapes
                 .iter()
@@ -1097,7 +1136,7 @@ mod tests {
         ctx: &eframe::egui::Context,
         app: &mut super::KlausApp,
         frames: Vec<(f64, Vec<eframe::egui::Event>)>,
-        draw: fn(&mut super::KlausApp, &eframe::egui::Context),
+        draw: fn(&mut super::KlausApp, &mut eframe::egui::Ui),
     ) -> Vec<eframe::egui::epaint::ClippedShape> {
         let mut shapes = Vec::new();
         for (time, events) in frames {
@@ -1110,7 +1149,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            shapes = ctx.run(input, |ctx| draw(app, ctx)).shapes;
+            shapes = ctx.run_test(input, |ui| draw(app, ui)).shapes;
         }
         shapes
     }
@@ -1163,8 +1202,8 @@ mod tests {
         for lane in &mut app.project.lanes {
             lane.steps = vec![crate::model::Step::rest(); 16];
         }
-        let draw = |app: &mut super::KlausApp, ctx: &eframe::egui::Context| {
-            app.matrix(ctx);
+        let draw = |app: &mut super::KlausApp, ui: &mut eframe::egui::Ui| {
+            app.matrix(ui);
         };
         let rest = eframe::egui::Color32::from_rgb(18, 24, 27);
         let shapes = play(&ctx, &mut app, vec![(0.0, vec![])], draw);
@@ -1236,8 +1275,8 @@ mod tests {
     fn long_press_on_a_step_works_like_a_right_click() {
         let (ctx, mut app, autosave) = test_app("long-press");
         app.project.lanes[0].steps = vec![crate::model::Step::rest(); 16];
-        let draw = |app: &mut super::KlausApp, ctx: &eframe::egui::Context| {
-            app.matrix(ctx);
+        let draw = |app: &mut super::KlausApp, ui: &mut eframe::egui::Ui| {
+            app.matrix(ui);
         };
         let rest = eframe::egui::Color32::from_rgb(18, 24, 27);
         let shapes = play(&ctx, &mut app, vec![(0.0, vec![])], draw);
@@ -1272,8 +1311,8 @@ mod tests {
         let (ctx, mut app, autosave) = test_app("take-gestures");
         app.performance_window_open = true;
         app.performance_zoom = Some(60.0);
-        let draw = |app: &mut super::KlausApp, ctx: &eframe::egui::Context| {
-            app.performance_window(ctx);
+        let draw = |app: &mut super::KlausApp, ui: &mut eframe::egui::Ui| {
+            app.performance_window(ui.ctx());
         };
         let lane = eframe::egui::Color32::from_rgb(13, 21, 25);
         // Fenster blenden kurz ein; danach stimmen die Farben.
@@ -1328,8 +1367,8 @@ mod tests {
         app.project.song_clips[clip].bars = 64;
         app.composer_open = true;
         app.composer_zoom = 90.0;
-        let draw = |app: &mut super::KlausApp, ctx: &eframe::egui::Context| {
-            app.composer_window(ctx);
+        let draw = |app: &mut super::KlausApp, ui: &mut eframe::egui::Ui| {
+            app.composer_window(ui.ctx());
         };
         let background = eframe::egui::Color32::from_rgb(11, 17, 21);
         // Fenster blenden kurz ein; danach stimmen die Farben.
@@ -1378,8 +1417,8 @@ mod tests {
         );
 
         app.composer_open = false;
-        let draw = |app: &mut super::KlausApp, ctx: &eframe::egui::Context| {
-            app.piano_roll(ctx);
+        let draw = |app: &mut super::KlausApp, ui: &mut eframe::egui::Ui| {
+            app.piano_roll(ui);
         };
         play(
             &ctx,
@@ -1417,7 +1456,7 @@ mod tests {
         };
         // Wie Strg + im laufenden Programm.
         ctx.set_zoom_factor(1.2);
-        let _ = ctx.run(input.clone(), |ctx| app.sync_ui_zoom(ctx));
+        let _ = ctx.run_test(input.clone(), |ui| app.sync_ui_zoom(ui.ctx()));
         assert!((app.settings.ui_zoom - 1.2).abs() < 0.001);
         let stored = crate::library::load_settings(&app.settings_path);
         assert!(
@@ -1426,8 +1465,8 @@ mod tests {
         );
         // Zu groß wird auf 150 % begrenzt.
         ctx.set_zoom_factor(3.0);
-        let _ = ctx.run(input.clone(), |ctx| app.sync_ui_zoom(ctx));
-        let _ = ctx.run(input, |_| {});
+        let _ = ctx.run_test(input.clone(), |ui| app.sync_ui_zoom(ui.ctx()));
+        let _ = ctx.run_test(input, |_| {});
         assert!((ctx.zoom_factor() - crate::library::UI_ZOOM_MAX).abs() < 0.001);
         assert!((app.settings.ui_zoom - crate::library::UI_ZOOM_MAX).abs() < 0.001);
         let settings_path = app.settings_path.clone();
@@ -1465,7 +1504,7 @@ mod tests {
         };
         let mut texts = Vec::new();
         for _ in 0..2 {
-            let output = ctx.run(input.clone(), |ctx| app.scene_generator_window(ctx));
+            let output = ctx.run_test(input.clone(), |ui| app.scene_generator_window(ui.ctx()));
             texts = output
                 .shapes
                 .iter()
@@ -1522,7 +1561,7 @@ mod tests {
         };
         let mut texts = Vec::new();
         for _ in 0..2 {
-            let output = ctx.run(input.clone(), |ctx| app.midi_import_window(ctx));
+            let output = ctx.run_test(input.clone(), |ui| app.midi_import_window(ui.ctx()));
             texts = output
                 .shapes
                 .iter()
@@ -1616,16 +1655,17 @@ mod tests {
             events,
             ..Default::default()
         };
-        let _ = ctx.run(press(vec![eframe::egui::Event::Copy]), |ctx| {
+        let _ = ctx.run_test(press(vec![eframe::egui::Event::Copy]), |ui| {
+            let ctx = &ui.ctx().clone();
             app.handle_step_shortcuts(ctx);
         });
         assert_eq!(app.step_clipboard.as_ref().map(|c| c.steps.len()), Some(3));
 
         // An Step 11 einfügen; egui meldet Strg+V als Paste-Event mit Text.
         app.select_step(10, false);
-        let _ = ctx.run(
+        let _ = ctx.run_test(
             press(vec![eframe::egui::Event::Paste("K.L.A.U.S.".to_owned())]),
-            |ctx| app.handle_step_shortcuts(ctx),
+            |ui| app.handle_step_shortcuts(ui.ctx()),
         );
         let pitches: Vec<u8> = app.project.lanes[0].steps[10..13]
             .iter()
@@ -1645,7 +1685,9 @@ mod tests {
             repeat: false,
             modifiers: eframe::egui::Modifiers::NONE,
         };
-        let _ = ctx.run(press(vec![delete]), |ctx| app.handle_step_shortcuts(ctx));
+        let _ = ctx.run_test(press(vec![delete]), |ui| {
+            app.handle_step_shortcuts(ui.ctx())
+        });
         assert!(
             app.project.lanes[0].steps[10..13]
                 .iter()
@@ -1669,9 +1711,9 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..3 {
-            let output = ctx.run(input.clone(), |ctx| {
-                app.inspector(ctx);
-                app.piano_roll(ctx);
+            let output = ctx.run_test(input.clone(), |ui| {
+                app.inspector(ui);
+                app.piano_roll(ui);
             });
             for label in ["BEREICH", "KOPIEREN", "EINFÜGEN", "LEEREN", "+12"] {
                 let shape = output
@@ -1722,7 +1764,7 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..3 {
-            let output = ctx.run(input.clone(), |ctx| app.inspector(ctx));
+            let output = ctx.run_test(input.clone(), |ui| app.inspector(ui));
             let texts: Vec<String> = output
                 .shapes
                 .iter()
@@ -1752,7 +1794,7 @@ mod tests {
         };
         let mut texts = Vec::new();
         for _ in 0..3 {
-            let output = ctx.run(input.clone(), |ctx| app.inspector(ctx));
+            let output = ctx.run_test(input.clone(), |ui| app.inspector(ui));
             texts = output
                 .shapes
                 .iter()
@@ -1853,9 +1895,9 @@ mod tests {
         let mut texts = Vec::new();
         let mut row_tops = Vec::new();
         for _ in 0..3 {
-            let output = ctx.run(input.clone(), |ctx| {
-                app.inspector(ctx);
-                app.piano_roll(ctx);
+            let output = ctx.run_test(input.clone(), |ui| {
+                app.inspector(ui);
+                app.piano_roll(ui);
             });
             texts.clear();
             row_tops.clear();
@@ -1949,13 +1991,13 @@ mod tests {
 
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0));
         let frame = |ctx: &eframe::egui::Context, app: &mut super::KlausApp, events| {
-            let output = ctx.run(
+            let output = ctx.run_test(
                 RawInput {
                     screen_rect: Some(screen),
                     events,
                     ..Default::default()
                 },
-                |ctx| app.composer_window(ctx),
+                |ui| app.composer_window(ui.ctx()),
             );
             output
                 .shapes
@@ -2034,13 +2076,13 @@ mod tests {
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0));
         let frame = |app: &mut super::KlausApp, events: Vec<Event>| {
             let mut label = None;
-            let output = ctx.run(
+            let output = ctx.run_test(
                 RawInput {
                     screen_rect: Some(screen),
                     events,
                     ..Default::default()
                 },
-                |ctx| app.composer_window(ctx),
+                |ui| app.composer_window(ui.ctx()),
             );
             for shape in output.shapes {
                 if let Shape::Text(text) = shape.shape

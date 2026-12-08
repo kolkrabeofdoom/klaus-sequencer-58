@@ -10,11 +10,12 @@ const NOTE_ROW_HEIGHT: f32 = 44.0;
 const PIANO_ROW_ZOOM_MAX: f32 = 2.0;
 
 impl KlausApp {
-    pub(super) fn piano_roll(&mut self, ctx: &egui::Context) -> (f32, f32) {
+    pub(super) fn piano_roll(&mut self, root: &mut egui::Ui) -> (f32, f32) {
+        let ctx = &root.ctx().clone();
         let collapsed = *self
             .piano_roll_collapsed
-            .get_or_insert_with(|| ctx.screen_rect().height() < PIANO_ROLL_COLLAPSE_HEIGHT);
-        let available = ctx.available_rect().height();
+            .get_or_insert_with(|| ctx.content_rect().height() < PIANO_ROLL_COLLAPSE_HEIGHT);
+        let available = root.available_rect_before_wrap().height();
         let max_height = (available - MATRIX_MIN_HEIGHT).max(PIANO_ROLL_MIN_HEIGHT);
         let default_height = (available - MATRIX_COMFORT_HEIGHT)
             .min(PIANO_ROLL_DEFAULT_HEIGHT)
@@ -29,19 +30,19 @@ impl KlausApp {
         // Eingeklappt ist es ein eigenes, festes Panel, damit die gemerkte
         // Höhe des ausgeklappten Panels erhalten bleibt.
         let panel = if collapsed {
-            egui::TopBottomPanel::bottom("piano_roll_collapsed")
-                .exact_height(PIANO_ROLL_COLLAPSED_HEIGHT)
+            egui::Panel::bottom("piano_roll_collapsed")
+                .exact_size(PIANO_ROLL_COLLAPSED_HEIGHT)
                 .resizable(false)
                 .frame(frame)
         } else {
-            egui::TopBottomPanel::bottom("piano_roll")
-                .default_height(default_height)
-                .min_height(PIANO_ROLL_MIN_HEIGHT)
-                .max_height(max_height)
+            egui::Panel::bottom("piano_roll")
+                .default_size(default_height)
+                .min_size(PIANO_ROLL_MIN_HEIGHT)
+                .max_size(max_height)
                 .resizable(true)
                 .frame(frame)
         };
-        let shown = panel.show(ctx, |ui| {
+        let shown = panel.show(root, |ui| {
             let lane_kind = self.project.lanes[self.selected_lane].kind;
             let scale_text = format!(
                 "{} {} · SCALE FOLD",
@@ -363,7 +364,7 @@ impl KlausApp {
     /// Strg+C, Strg+X, Strg+V und Entf für die Step-Auswahl, solange kein
     /// Textfeld die Tastatur braucht.
     pub(super) fn handle_step_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.wants_keyboard_input() {
+        if ctx.egui_wants_keyboard_input() {
             return;
         }
         let (copy, cut, paste, delete) = ctx.input(|input| {
@@ -422,13 +423,14 @@ impl KlausApp {
         let mut window = egui::Window::new("PIANO-ROLL-ARBEITSBEREICH")
             .open(&mut open)
             .default_width(1180.0)
-            .default_height(720.0)
+            // egui 0.37 braucht für Titelzeile und Abstände etwas mehr Höhe.
+            .default_height(740.0)
             .min_width(760.0)
             .min_height(420.0)
             .resizable(true)
-            .frame(egui::Frame::window(&ctx.style()).fill(Color32::from_rgb(8, 13, 16)));
+            .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(8, 13, 16)));
         if self.piano_roll_fullscreen {
-            window = window.fixed_rect(ctx.screen_rect().shrink(8.0));
+            window = window.fixed_rect(ctx.content_rect().shrink(8.0));
         } else if let Some(rect) = restore_rect {
             window = window.fixed_rect(rect);
         }

@@ -41,7 +41,7 @@ pub fn install(ctx: &egui::Context) {
     style.spacing.button_padding = egui::vec2(12.0, 8.0);
     style.spacing.item_spacing = egui::vec2(6.0, 6.0);
     style.spacing.interact_size = egui::vec2(44.0, 44.0);
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 pub fn lane_color(lane: usize) -> Color32 {
@@ -78,19 +78,24 @@ mod tests {
                         .native_pixels_per_point = Some(scale);
                     input
                 };
-                let _ = ctx.run(input(initial), |_| {});
+                ctx.run_ui(input(initial), |_| {}).textures_delta.clear();
                 install(&ctx);
                 for theme in [initial, egui::Theme::Light, egui::Theme::Dark] {
-                    let _ = ctx.run(input(theme), |ctx| {
+                    let mut output = ctx.run_ui(input(theme), |root| {
+                        let ctx = root.ctx().clone();
                         assert_eq!(ctx.theme(), egui::Theme::Dark);
-                        assert_eq!(ctx.style().visuals.panel_fill, GRAPHITE);
-                        assert_eq!(ctx.style().spacing.button_padding, egui::vec2(12.0, 8.0));
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        assert_eq!(ctx.global_style().visuals.panel_fill, GRAPHITE);
+                        assert_eq!(
+                            ctx.global_style().spacing.button_padding,
+                            egui::vec2(12.0, 8.0)
+                        );
+                        egui::CentralPanel::default().show(root, |ui| {
                             let response = ui.button("SPEICHERN");
                             assert!(response.rect.width() >= 44.0);
                             assert!(response.rect.height() >= 44.0);
                         });
                     });
+                    output.textures_delta.clear();
                 }
             }
         }

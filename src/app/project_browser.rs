@@ -112,8 +112,8 @@ impl KlausApp {
             .default_height(560.0)
             .resizable(true)
             .pivot(egui::Align2::CENTER_CENTER)
-            .default_pos(ctx.screen_rect().center())
-            .frame(egui::Frame::window(&ctx.style()).fill(Color32::from_rgb(10, 15, 18)))
+            .default_pos(ctx.content_rect().center())
+            .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(10, 15, 18)))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let big = |label: &str, color: Color32| {
@@ -352,7 +352,7 @@ fn project_card(
         let close_response = ui
             .interact(
                 close,
-                ui.id().with(("forget_recent", &card.path)),
+                ui.scope_id().with(("forget_recent", &card.path)),
                 Sense::click(),
             )
             .on_hover_text("Aus der Liste entfernen; die Datei bleibt");

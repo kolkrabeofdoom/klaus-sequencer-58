@@ -9,7 +9,7 @@ Ein touchorientierter, polyphoner MIDI-Stepsequencer für Windows – gebaut in 
 > — Klaus, vermutlich während einer völlig sachlichen Budgetbesprechung
 
 [![Version](https://img.shields.io/badge/version-1.1.0-orange)](https://github.com/kolkrabeofdoom/klaus-sequencer-58/releases)
-[![Rust](https://img.shields.io/badge/Rust-1.89%2B-cyan)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/Rust-1.95%2B-cyan)](https://www.rust-lang.org/)
 [![Plattform](https://img.shields.io/badge/platform-Windows-57d2d2)](#systemanforderungen)
 [![Lizenz](https://img.shields.io/badge/license-AGPL--3.0--or--later-9d69e3)](#lizenz)
 [![Status](https://img.shields.io/badge/status-1.0-acidgreen)](#projektstatus)
@@ -697,7 +697,7 @@ Die Engine kennt weder Windows-Fenster noch Plug-in-APIs. Diese Trennung soll sp
 ### Systemanforderungen
 
 - Windows 10 oder Windows 11, alternativ Linux (x86_64) mit X11 oder XWayland, siehe [Unter Linux bauen](#unter-linux-bauen)
-- Rust 1.89 oder neuer
+- Rust 1.95 oder neuer
 - Cargo
 - ein MIDI-Interface oder virtueller MIDI-Port für externe Klangerzeugung
 
@@ -751,7 +751,7 @@ sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel
 sudo pacman -S --needed base-devel pkgconf alsa-lib
 ```
 
-Rust 1.89 oder neuer kommt am einfachsten über [rustup](https://rustup.rs). Danach baut `cargo build --release` wie unter Windows, die ausführbare Datei liegt unter `target/release/klaus-sequencer-58`. Gestartet wird sie so:
+Rust 1.95 oder neuer kommt am einfachsten über [rustup](https://rustup.rs). Danach baut `cargo build --release` wie unter Windows, die ausführbare Datei liegt unter `target/release/klaus-sequencer-58`. Gestartet wird sie so:
 
 ```bash
 env -u WAYLAND_DISPLAY LOCALAPPDATA="$HOME/.local/share" ./target/release/klaus-sequencer-58

@@ -60,7 +60,7 @@ impl KlausApp {
             .default_width(760.0)
             .default_height(560.0)
             .resizable(true)
-            .frame(egui::Frame::window(&ctx.style()).fill(Color32::from_rgb(10, 15, 18)))
+            .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(10, 15, 18)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading(RichText::new("PERFORMANCE-TAKE").color(theme::CYAN));
@@ -309,7 +309,7 @@ impl KlausApp {
                         );
                         let response = ui.interact(
                             marker,
-                            ui.id().with(("performance_event", index)),
+                            ui.scope_id().with(("performance_event", index)),
                             Sense::click_and_drag(),
                         );
                         if !capture_active && !playback_active && response.clicked() {
