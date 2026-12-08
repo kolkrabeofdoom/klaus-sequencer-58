@@ -15,3 +15,7 @@ crate-type = ["cdylib", "rlib"]
 klaus-core = { path = "../klaus-core" }
 # Nur CLAP, ohne Editor, VST3 und Logging-Abo; die kommen später.
 nice-plug = { version = "0.4.2", default-features = false }
+
+[dev-dependencies]
+# Ein echter CLAP-Host für den Test, der die gebaute .clap-Datei lädt.
+clack-host = "0.2.0"

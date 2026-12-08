@@ -29,14 +29,19 @@ pub struct Klaus {
 #[derive(Params, Default)]
 struct KlausParams {}
 
+/// Das Projekt, mit dem das Plug-in startet: die Demo-Szene, nicht der
+/// Demo-Song, damit Klaus sein Pattern loopt.
+pub fn demo_project() -> Project {
+    let mut project = Project::demo();
+    project.song_clips.clear();
+    project
+}
+
 impl Default for Klaus {
     fn default() -> Self {
-        let mut project = Project::demo();
-        // Die Demo-Szene, nicht der Demo-Song: Klaus loopt sein Pattern.
-        project.song_clips.clear();
         Self {
             params: Arc::new(KlausParams::default()),
-            player: Player::new(project),
+            player: Player::new(demo_project()),
             generated: Vec::with_capacity(1024),
             merged: Vec::with_capacity(2048),
         }
@@ -129,14 +134,23 @@ impl Plugin for Klaus {
         self.player.process(&block, &mut self.generated);
 
         // Eingehende und eigene Ereignisse zeitlich sortiert zusammenführen;
-        // CLAP verlangt aufsteigende Zeitpunkte.
+        // CLAP verlangt aufsteigende Zeitpunkte. Beide Folgen sind schon
+        // sortiert, also reicht ein Reißverschluss ohne Sortieren und ohne
+        // Speicheranforderung.
         self.merged.clear();
-        while let Some(event) = context.next_event() {
-            self.merged.push(event);
+        let mut generated = self
+            .generated
+            .iter()
+            .copied()
+            .filter_map(to_note_event)
+            .peekable();
+        while let Some(incoming) = context.next_event() {
+            while let Some(own) = generated.next_if(|own| own.timing() < incoming.timing()) {
+                self.merged.push(own);
+            }
+            self.merged.push(incoming);
         }
-        self.merged
-            .extend(self.generated.iter().copied().filter_map(to_note_event));
-        self.merged.sort_by_key(NoteEvent::timing);
+        self.merged.extend(generated);
         for event in self.merged.drain(..) {
             // Ist der Ausgabepuffer der DAW voll, geht die Nachricht verloren;
             // bei ein paar Dutzend Noten pro Block kommt das nicht vor.
